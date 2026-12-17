@@ -88,7 +88,10 @@ function deliveryText(d) {
   const parts = [];
   if (d.sent) parts.push(`${plural(d.sent, 'email')} sent`);
   if (d.logged) parts.push(`${plural(d.logged, 'email')} written to the server log (email isn't set up yet)`);
-  if (d.failed?.length) parts.push(`${d.failed.length} failed: ${d.failed.map((f) => f.to).join(', ')}`);
+  if (d.failed?.length) {
+    const reasons = [...new Set(d.failed.map((f) => f.error).filter(Boolean))];
+    parts.push(`${d.failed.length} failed: ${d.failed.map((f) => f.to).join(', ')}${reasons.length ? ` (${reasons.join('; ')})` : ''}`);
+  }
   return parts.join(' · ');
 }
 
@@ -148,21 +151,46 @@ class ContactPicker {
       </div>
       <div class="picker-list"></div>
       <div class="field" style="margin-top:14px">
-        <label>Add new people <span class="hint">one per line, or separated by commas</span></label>
-        <textarea class="pk-new" rows="3" placeholder="Aunt Sue <sue@example.com>&#10;bob@example.com"></textarea>
-        <div class="row" style="margin-top:8px"><button type="button" class="btn secondary small pk-add">Add to list</button><span class="error pk-err"></span></div>
+        <label>Add someone new</label>
+        <div class="add-person">
+          <input type="text" class="pk-name" maxlength="60" placeholder="Name, e.g. Aunt Sue" aria-label="New person's name" autocomplete="off">
+          <input type="email" class="pk-email" placeholder="Email address" aria-label="New person's email" autocomplete="off">
+          <button type="button" class="btn secondary pk-add">Add</button>
+        </div>
+        <p class="error pk-err" style="margin-top:6px"></p>
+        <details class="small" style="margin-top:8px"><summary class="link-btn" style="cursor:pointer">Paste a whole list instead</summary>
+          <textarea class="pk-new" rows="3" style="margin-top:8px" placeholder="Aunt Sue <sue@example.com>&#10;Uncle Dave <dave@example.com>"></textarea>
+          <p class="faint" style="margin-top:4px">One person per line, written as <code>Name &lt;email&gt;</code> (or just the email).</p>
+          <button type="button" class="btn secondary small pk-bulk" style="margin-top:8px">Add these</button>
+        </details>
       </div>`;
     $('.pk-search', root).addEventListener('input', (e) => { this.filter = e.target.value.trim().toLowerCase(); this.draw(); });
     $('.pk-all', root).addEventListener('click', () => { this.visible().forEach((c) => this.selected.add(c.email)); this.draw(); });
     $('.pk-none', root).addEventListener('click', () => { this.selected.clear(); this.draw(); });
     $('.pk-manage', root).addEventListener('click', () => { this.managing = !this.managing; this.draw(); });
-    $('.pk-add', root).addEventListener('click', () => this.addNew());
+    $('.pk-add', root).addEventListener('click', () => this.addOne());
+    $('.pk-bulk', root).addEventListener('click', () => this.addNew());
+    for (const el of [$('.pk-name', root), $('.pk-email', root)]) {
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.addOne(); } });
+    }
+    $('.picker-list', root).addEventListener('change', async (e) => {
+      if (!e.target.classList.contains('pk-rename')) return;
+      const c = this.contacts.find((x) => String(x.id) === e.target.dataset.id);
+      const name = e.target.value.trim();
+      if (!c || !name || name === c.name) return;
+      try {
+        const { contact } = await api('POST', '/api/contacts', { email: c.email, name });
+        Object.assign(c, contact);
+        toast('Name saved');
+      } catch (err) { toast(err.message, true); }
+    });
     $('.picker-list', root).addEventListener('change', (e) => {
-      if (e.target.type !== 'checkbox') return;
+      if (e.target.type !== 'checkbox') return;  // name edits are handled below
       e.target.checked ? this.selected.add(e.target.value) : this.selected.delete(e.target.value);
       this.drawCount();
     });
     $('.picker-list', root).addEventListener('click', async (e) => {
+      if (e.target.classList.contains('pk-rename')) { e.preventDefault(); e.target.focus(); return; }
       const btn = e.target.closest('.remove');
       if (!btn) return;
       e.preventDefault();
@@ -207,7 +235,9 @@ class ContactPicker {
         <label class="picker-item">
           <input type="checkbox" value="${esc(c.email)}" ${this.selected.has(c.email) ? 'checked' : ''}>
           ${avatar(c.name || c.email)}
-          <span class="who">${c.name ? `<div>${esc(c.name)}</div><div class="faint small">${esc(c.email)}</div>` : `<div>${esc(c.email)}</div>`}</span>
+          <span class="who">${this.managing
+            ? `<input type="text" class="pk-rename" data-id="${c.id}" value="${esc(c.name || '')}" placeholder="Add a name" maxlength="60" aria-label="Name for ${esc(c.email)}"><div class="faint small">${esc(c.email)}</div>`
+            : c.name ? `<div>${esc(c.name)}</div><div class="faint small">${esc(c.email)}</div>` : `<div>${esc(c.email)}</div>`}</span>
           ${this.managing ? `<button type="button" class="btn danger small remove" data-id="${c.id}" aria-label="Remove ${esc(c.name || c.email)}">Remove</button>` : ''}
         </label>`).join('');
     }
@@ -217,6 +247,28 @@ class ContactPicker {
   drawCount() {
     $('.pk-count', this.root).textContent = this.selected.size ? `${this.selected.size} selected` : '';
     this.onChange?.();
+  }
+
+  async addOne() {
+    const nameEl = $('.pk-name', this.root), emailEl = $('.pk-email', this.root), err = $('.pk-err', this.root);
+    err.textContent = '';
+    const email = emailEl.value.trim();
+    if (!email) { err.textContent = 'Enter an email address.'; emailEl.focus(); return; }
+    try {
+      const { contact } = await api('POST', '/api/contacts', { email, name: nameEl.value.trim() });
+      this.upsertLocal(contact);
+      this.selected.add(contact.email);
+      nameEl.value = ''; emailEl.value = '';
+      nameEl.focus();
+      this.draw();
+      toast(`Added ${contact.name || contact.email}`);
+    } catch (ex) { err.textContent = ex.message; }
+  }
+
+  upsertLocal(contact) {
+    const i = this.contacts.findIndex((c) => c.id === contact.id);
+    i >= 0 ? (this.contacts[i] = contact) : this.contacts.push(contact);
+    this.contacts.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, undefined, { sensitivity: 'base' }));
   }
 
   async addNew() {
@@ -232,12 +284,10 @@ class ContactPicker {
     for (const e of entries) {
       try {
         const { contact } = await api('POST', '/api/contacts', e);
-        const i = this.contacts.findIndex((c) => c.id === contact.id);
-        i >= 0 ? (this.contacts[i] = contact) : this.contacts.push(contact);
+        this.upsertLocal(contact);
         this.selected.add(contact.email);
       } catch (ex) { failed.push(ex.message); }
     }
-    this.contacts.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, undefined, { sensitivity: 'base' }));
     box.value = failed.length ? box.value : '';
     err.textContent = failed.join(' ');
     this.draw();
@@ -245,6 +295,7 @@ class ContactPicker {
 
   /** Emails picked, including anything typed but not yet added. */
   async collect() {
+    if ($('.pk-email', this.root).value.trim()) await this.addOne();
     if ($('.pk-new', this.root).value.trim()) await this.addNew();
     return [...this.selected];
   }
@@ -483,16 +534,45 @@ async function renderEvent(id) {
       return;
     }
     const suggested = s.data.invite?.suggestedName || store.get('name', '');
+    const names = [...s.data.participants].map((p) => p.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const match = names.find((n) => n.toLowerCase() === suggested.toLowerCase());
+    const hasList = names.length > 0;
     el.innerHTML = `<div class="card join">
-      <h2>What's your name?</h2>
-      <p class="muted small" style="margin-top:4px">No sign-up. Already answered on another device? Use the same name to pick up where you left off.</p>
-      <form id="join"><input type="text" id="jname" maxlength="60" autocomplete="name" placeholder="e.g. Uncle Dave" value="${esc(suggested)}" required>
-        <button class="btn">Start picking days</button></form>
+      <h2>${hasList ? 'Who are you?' : "What's your name?"}</h2>
+      <p class="muted small" style="margin-top:4px">${hasList
+        ? 'Answered before, on any device? Pick your name to pick up where you left off. First time? Choose “I’m new here”.'
+        : 'No sign-up needed. Just your name, so everyone knows who can make it.'}</p>
+      <form id="join">
+        ${hasList ? `<select id="jpick" aria-label="Pick your name">
+          <option value="" ${match ? '' : 'selected'} disabled>Pick your name…</option>
+          ${names.map((n) => `<option value="${esc(n)}" ${n === match ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+          <option value="__new">I’m new here</option>
+        </select>` : ''}
+        <input type="text" id="jname" maxlength="60" autocomplete="name" placeholder="Type your name, e.g. Uncle Dave" value="${esc(match ? '' : suggested)}" class="${hasList ? 'hidden' : ''}">
+        <button class="btn" id="jgo">Start picking days</button>
+      </form>
       <p class="error" id="jerr" style="margin-top:6px"></p></div>`;
+    const pick = $('#jpick'), nameInput = $('#jname');
+    pick?.addEventListener('change', () => {
+      const isNew = pick.value === '__new';
+      nameInput.classList.toggle('hidden', !isNew);
+      if (isNew) nameInput.focus();
+    });
     $('#join').addEventListener('submit', async (e) => {
       e.preventDefault();
+      $('#jerr').textContent = '';
+      let name;
+      if (pick && pick.value !== '__new') {
+        if (!pick.value) { $('#jerr').textContent = 'Pick your name, or choose “I’m new here”.'; return; }
+        name = pick.value;
+      } else {
+        name = nameInput.value.trim();
+        if (!name) { $('#jerr').textContent = 'Type your name.'; nameInput.focus(); return; }
+        const existing = names.find((n) => n.toLowerCase() === name.replace(/\s+/g, ' ').toLowerCase());
+        if (existing && !confirm(`Someone named “${existing}” has already answered. Is that you?\n\nOK: continue as ${existing}\nCancel: go back and add something to tell you apart (like a last name)`)) return;
+      }
       try {
-        const { participant } = await api('POST', `/api/events/${id}/join`, { name: $('#jname').value, invite: inviteToken || undefined });
+        const { participant } = await api('POST', `/api/events/${id}/join`, { name, invite: inviteToken || undefined });
         s.me = participant;
         store.set('me.' + id, participant);
         store.set('name', participant.name);
@@ -643,7 +723,7 @@ async function renderEvent(id) {
     try {
       const fresh = await api('GET', `/api/events/${id}`);
       s.data = { ...s.data, ...fresh };
-      const typing = document.activeElement?.id === 'pnote' || document.activeElement?.id === 'jname';
+      const typing = ['pnote', 'jname', 'jpick'].includes(document.activeElement?.id);
       drawBest(); drawCalendar(); drawResponders();
       if (!typing) { drawWho(); drawPanel(); }
     } catch { /* keep showing what we have */ }
@@ -656,7 +736,7 @@ async function renderEvent(id) {
     if (!s.me) {
       select(d);
       if (!s.selected) return;
-      $('#jname')?.focus({ preventScroll: true });
+      ($('#jpick') || $('#jname'))?.focus({ preventScroll: true });
       return;
     }
     const mine = d in myDays();
@@ -668,7 +748,7 @@ async function renderEvent(id) {
   function onKey(e) { if (e.key === 'Escape' && s.selected) select(null); }
 
   drawAll();
-  if (!s.me && s.data.invite?.suggestedName) $('#jname')?.focus({ preventScroll: true });
+
 
   const poll = setInterval(() => { if (!document.hidden) refresh(); }, 15000);
   const onVis = () => { if (!document.hidden) refresh(); };
@@ -753,7 +833,8 @@ async function renderAdmin(id) {
         <div class="card-title"><h2>Invites</h2>${pending ? `<button class="btn secondary small" id="remind">Remind ${pending} who haven't answered</button>` : ''}</div>
         ${d.invites.length ? `<table class="table"><tbody>${d.invites.map((i) => `<tr>
           <td class="email-cell">${i.name ? `${esc(i.name)}<div class="faint small">${esc(i.email)}</div>` : esc(i.email)}</td>
-          <td class="num">${i.responded ? '<span class="pill good">Answered</span>' : '<span class="pill wait">Waiting</span>'}</td></tr>`).join('')}</tbody></table>`
+          <td class="num">${i.responded ? '<span class="pill good">Answered</span>' : `<span class="pill wait">${i.sentAt ? 'Waiting' : 'Not sent'}</span>`}</td>
+          <td class="num">${i.responded ? '' : `<button class="btn ghost small" data-resend="${esc(i.email)}">Resend</button>`}</td></tr>`).join('')}</tbody></table>`
           : '<p class="faint small">No one has been invited by email yet.</p>'}
         <details style="margin-top:16px"><summary class="link-btn" style="cursor:pointer">Invite more people</summary>
           <div id="picker" style="margin-top:12px"></div>
@@ -769,6 +850,12 @@ async function renderAdmin(id) {
           <td class="num"><button class="btn danger small" data-remove="${p.id}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('')}</tbody></table>`
           : '<p class="faint small">No responses yet.</p>'}
         <p class="faint small" style="margin-top:10px">Remove duplicates or mistakes. Their days are removed too.</p>
+      </section>
+
+      <section class="card span-2">
+        <div class="row"><div style="flex:1;min-width:220px"><h2>Delete this event</h2>
+          <p class="muted small" style="margin-top:4px">Removes the event, everyone's answers and the invite links for good. People are not emailed. Your saved address book is kept.</p></div>
+          <button class="btn danger" id="delete-event">Delete event</button></div>
       </section>
     </div>`;
 
@@ -807,6 +894,27 @@ async function renderAdmin(id) {
       toast(`${plural(r.added, 'invite')} sent. ${deliveryText(r.delivery)}`);
       renderAdmin(id);
     } catch (ex) { toast(ex.message, true); e.target.disabled = false; }
+  });
+  $$('[data-resend]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const r = await api('POST', `/api/events/${id}/resend`, { email: b.dataset.resend }, hdr);
+      toast(r.delivery.failed.length ? `Not sent: ${deliveryText(r.delivery)}` : `Invite resent to ${b.dataset.resend}`, r.delivery.failed.length > 0);
+      renderAdmin(id);
+    } catch (ex) { toast(ex.message, true); b.disabled = false; }
+  }));
+  $('#delete-event').addEventListener('click', async () => {
+    const typed = prompt(`This permanently deletes “${ev.title}” and everyone's answers.
+
+Type DELETE to confirm.`);
+    if (typed?.trim().toUpperCase() !== 'DELETE') return;
+    try {
+      await api('DELETE', `/api/events/${id}`, undefined, hdr);
+      store.del('admin.' + id); store.del('me.' + id); store.del('invite.' + id);
+      store.set('events', store.get('events', []).filter((e) => e.id !== id));
+      toast('Event deleted');
+      navigate('/');
+    } catch (ex) { toast(ex.message, true); }
   });
   $$('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
     if (!confirm(`Remove ${b.dataset.name} and all their days?`)) return;

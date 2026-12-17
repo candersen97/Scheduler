@@ -18,8 +18,13 @@ if [[ ! -f $ENV_FILE ]]; then
   say "A few questions first"
   read -rp "Web address for the app (e.g. andersen-family.duckdns.org): " DOMAIN
   read -rp "Gmail address to send invites from: " GMAIL
-  read -rsp "Gmail app password (16 letters, typing is hidden): " GPASS; echo
-  GPASS="${GPASS// /}"
+  while true; do
+    read -rp "Gmail app password (the 16 letters from Google; spaces are fine): " GPASS
+    GPASS="${GPASS// /}"
+    if [[ ${#GPASS} -eq 16 ]]; then break; fi
+    echo "That was ${#GPASS} characters, but Google's app passwords are 16 letters. Please try again."
+  done
+  clear  # don't leave the password on screen
   read -rp "Name shown on emails [Family Calendar]: " FROMNAME
   FROMNAME="${FROMNAME:-Family Calendar}"
   read -rp "Organizer passcode, so strangers can't create events (blank for none): " PASSCODE

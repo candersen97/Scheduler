@@ -130,6 +130,13 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .picker-item .who { min-width: 0; flex: 1; }
 .picker-item .who div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-item .remove { flex: none; }
+.add-person { display: grid; grid-template-columns: 1fr 1.3fr auto; gap: 8px; }
+@media (max-width: 520px) { .add-person { grid-template-columns: 1fr; } }
+.pk-rename { padding: 6px 10px !important; font-size: 15px !important; margin-bottom: 2px; }
+.join select { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); font-size: 16px; }
+.join form { flex-wrap: wrap; }
+.join form input:not(.hidden) { flex-basis: 100%; }
+@media (min-width: 600px) { .join form input:not(.hidden) { flex-basis: auto; } }
 .picker-empty { padding: 18px; text-align: center; color: var(--faint); font-size: .9rem; }
 
 /* ---------- event page ---------- */

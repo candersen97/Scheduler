@@ -115,3 +115,36 @@ test('optional organizer passcode guards the address book and event creation', a
   assert.equal((await fetch(url, { headers: { 'X-Passcode': 'tinsel' } })).status, 200);
   s.close();
 });
+
+test('organizer can resend one invite and delete the whole event', async () => {
+  const c = (await call('POST', '/api/events', {
+    title: 'Delete me', startDate: '2026-12-01', endDate: '2026-12-03', creatorName: 'Org', invitees: ['x@example.com'],
+  })).body;
+  const admin = { 'X-Admin-Key': c.adminKey };
+  sent.length = 0;
+  const r = await call('POST', `/api/events/${c.id}/resend`, { email: 'X@example.com' }, admin);
+  assert.equal(r.status, 200);
+  assert.deepEqual(sent.map((m) => m.to), ['x@example.com']);
+  assert.equal((await call('POST', `/api/events/${c.id}/resend`, { email: 'nobody@example.com' }, admin)).status, 404);
+
+  assert.equal((await call('DELETE', `/api/events/${c.id}`)).status, 403);
+  assert.equal((await call('DELETE', `/api/events/${c.id}`, undefined, admin)).status, 200);
+  assert.equal((await call('GET', `/api/events/${c.id}`)).status, 404);
+  // The address book survives.
+  assert.ok((await call('GET', '/api/contacts')).body.contacts.some((x) => x.email === 'x@example.com'));
+});
+
+test('failed emails report the reason', async () => {
+  const failing = { configured: true, async send() { throw new Error('Missing credentials for "PLAIN"'); } };
+  const app = createApp({ db: openDb(':memory:'), mailer: failing, env: {} });
+  const s = await new Promise((r) => { const x = app.listen(0, () => r(x)); });
+  const origError = console.error; console.error = () => {};
+  const res = await fetch(`http://127.0.0.1:${s.address().port}/api/events`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 't', creatorName: 'o', startDate: '2026-12-01', endDate: '2026-12-01', invitees: ['a@example.com'] }),
+  });
+  console.error = origError;
+  const body = await res.json();
+  assert.deepEqual(body.delivery.failed, [{ to: 'a@example.com', error: 'Missing credentials for "PLAIN"' }]);
+  s.close();
+});

@@ -131,6 +131,7 @@ export function createApp({ db, mailer, env = process.env }) {
       q.logEmail.run(eventId, kind, to, message.subject, status, null);
       return { to, status };
     } catch (err) {
+      console.error(`Email to ${to} failed: ${err.message || err}`);
       q.logEmail.run(eventId, kind, to, message.subject, 'failed', String(err.message || err));
       return { to, status: 'failed', error: String(err.message || err) };
     }
@@ -331,6 +332,25 @@ export function createApp({ db, mailer, env = process.env }) {
     requireAdmin(req, ev);
     const pending = q.invites.all(ev.id).filter((i) => !i.participant_id).map((i) => i.email);
     res.json({ reminded: pending.length, delivery: await sendInvites(req, ev, pending) });
+  }));
+
+  // Send one person's invite again (e.g. after fixing email settings).
+  app.post('/api/events/:id/resend', route(async (req, res) => {
+    const ev = loadEvent(req.params.id);
+    requireAdmin(req, ev);
+    const [email] = normalizeEmails([req.body?.email]);
+    if (!email || !q.inviteByEmail.get(ev.id, email)) throw new HttpError(404, "That person isn't invited to this event.");
+    res.json({ delivery: await sendInvites(req, ev, [email]) });
+  }));
+
+  app.delete('/api/events/:id', route((req, res) => {
+    const ev = loadEvent(req.params.id);
+    requireAdmin(req, ev);
+    tx(db, () => {
+      db.prepare('DELETE FROM email_log WHERE event_id = ?').run(ev.id);
+      db.prepare('DELETE FROM events WHERE id = ?').run(ev.id); // cascades to people, days and invites
+    });
+    res.json({ ok: true });
   }));
 
   app.delete('/api/events/:id/participants/:pid', route((req, res) => {
