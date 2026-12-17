@@ -8,7 +8,7 @@
   --text: #2b2724;
   --muted: #625a52;
   --faint: #958b80;
-  --sign: #a3cac0;             /* the sign's lettering: the wordmark color */
+  --sign: #8dc8bb;             /* the logo's sage */
   --wood: #59544d;             /* weathered barn wood behind the sign */
   --board: #e0823f;            /* the orange board under the sign */
   --brand: #3e7b71;            /* deeper sage, dark enough for white text on buttons */
@@ -59,11 +59,6 @@ p { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- top bar: the wood sign ---------- */
-@font-face {
-  font-family: "Gather Script";  /* Sacramento (SIL Open Font License), only the letters of "gather" */
-  src: url("/fonts/sacramento-gather.woff2") format("woff2");
-  font-display: block;
-}
 .topbar-band {
   background-color: var(--wood);
   background-image: repeating-linear-gradient(180deg, rgba(255,255,255,.035) 0 21px, rgba(0,0,0,.10) 21px 22px);
@@ -75,15 +70,13 @@ p { margin: 0; }
   padding: 8px 16px 6px; padding-top: max(8px, env(safe-area-inset-top));
   max-width: 1120px; margin: 0 auto;
 }
-.brand {
-  font-family: "Gather Script", cursive; font-size: 2.8rem; line-height: 1.15; font-weight: 400;
-  color: var(--sign); -webkit-text-stroke: .035em var(--sign); text-decoration: none; letter-spacing: .01em;
-}
+.brand { display: block; line-height: 0; }
+.brand img { height: 62px; width: auto; display: block; }
+.brand:hover img { filter: brightness(1.08); }
+@media (min-width: 700px) { .brand img { height: 74px; } }
 .topbar-link { font-weight: 600; text-decoration: none; font-size: .95rem; color: #e4f0ec; }
 .topbar-link:hover { color: #fff; }
 .topbar-right { display: flex; align-items: center; gap: 16px; }
-.brand:hover { color: #b9d9d1; -webkit-text-stroke-color: #b9d9d1; }
-@media (min-width: 700px) { .brand { font-size: 3.2rem; } }
 .topbar-right a { max-width: 45vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main { max-width: 1120px; margin: 0 auto; padding: 4px 16px 120px; }
