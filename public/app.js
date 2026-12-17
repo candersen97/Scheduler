@@ -58,7 +58,8 @@ function toast(msg, isError = false) {
   toastTimer = setTimeout(() => (t.className = ''), isError ? 5000 : 2600);
 }
 
-const COLORS = ['#c2410c', '#0f766e', '#4b62a8', '#8a5aa8', '#a8853a', '#2f7f99', '#a54a6f', '#5b7a2e', '#6d5d4b', '#b45309'];
+// Muted tones that sit with the sage theme, all dark enough for white initials.
+const COLORS = ['#2f6b61', '#4a6a8a', '#8a6a3a', '#7a5a7a', '#5a7a4a', '#a0584a', '#3f7d8c', '#6a6252', '#8a5068', '#4f6b5a'];
 function avatar(name) {
   let h = 0;
   for (const ch of String(name).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -391,7 +392,7 @@ async function renderEvent(id) {
         if (!(iso in counts)) { cellList.push({ html: `<div class="day out" aria-hidden="true"><span class="num">${d}</span></div>`, inRange: false }); continue; }
         const c = counts[iso];
         const ratio = t ? c / t : 0;
-        const alpha = c ? 0.12 + ratio * 0.78 : 0;
+        const alpha = c ? 0.1 + ratio * 0.7 : 0;
         const cls = ['day', iso in mine && 'mine', bestSet.has(iso) && 'best', e.finalDate === iso && 'final', s.selected === iso && 'selected', alpha > 0.55 && 'dark'].filter(Boolean).join(' ');
         const label = `${fmtLong(iso)}: ${c} of ${t} free${iso in mine ? ', works for you' : ''}${bestSet.has(iso) ? ', best day' : ''}`;
         cells += `<button type="button" class="${cls}" data-date="${iso}" style="background:${alpha ? `rgba(var(--heat),${alpha.toFixed(2)})` : ''}" aria-label="${esc(label)}" aria-pressed="${iso in mine}">
