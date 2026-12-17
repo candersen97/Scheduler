@@ -135,6 +135,11 @@ function route() {
 function loading() {
   app.innerHTML = '<div class="center-msg"><div class="spinner"></div>Loading…</div>';
 }
+/** An event that was deleted also leaves this device's list. */
+function eventMissing(id, ex) {
+  if (ex.status === 404) forgetEvent(id);
+  return fatal(ex.status === 404 ? "This event doesn't exist anymore. It may have been deleted. It's been removed from your list." : ex.message);
+}
 function fatal(msg, extra = '') {
   app.innerHTML = `<div class="center-msg"><h2>Hmm.</h2><p style="margin-top:8px">${esc(msg)}</p>${extra}<p style="margin-top:16px"><a href="/" data-link>Go home</a></p></div>`;
 }
@@ -147,9 +152,33 @@ function myEventsCard() {
   if (!mine.length) return '';
   return `<section class="card">
     <div class="card-title"><h2>Your events</h2><span class="faint small">on this device</span></div>
-    <div class="my-events">${mine.map((e) => `<a href="/e/${esc(e.id)}" data-link><span>${esc(e.title)}</span>
-      ${e.role === 'organizer' ? '<span class="pill good">Organizer</span>' : ''}</a>`).join('')}</div>
+    <div class="my-events">${mine.map((e) => `<div class="my-event" data-id="${esc(e.id)}">
+      <a href="/e/${esc(e.id)}" data-link><span>${esc(e.title)}</span>
+        ${e.role === 'organizer' ? '<span class="pill good">Organizer</span>' : ''}</a>
+      <button type="button" class="link-btn small faint" data-hide="${esc(e.id)}" aria-label="Remove ${esc(e.title)} from this list">Remove</button></div>`).join('')}</div>
+    <p class="faint small" style="margin-top:8px">Remove only takes an event off this list. To delete an event for everyone, use Organizer tools.</p>
   </section>`;
+}
+
+/** Wire up the "Your events" list: remove buttons, and drop events that no longer exist. */
+function wireMyEvents() {
+  const card = $('.my-events')?.closest('.card');
+  if (!card) return;
+  const drop = (id) => {
+    card.querySelector(`.my-event[data-id="${CSS.escape(id)}"]`)?.remove();
+    if (!card.querySelector('.my-event')) card.remove();
+  };
+  $$('[data-hide]', card).forEach((b) => b.addEventListener('click', () => {
+    // Only the list entry goes: the organizer key and your name stay, in case you open the link again.
+    store.set('events', store.get('events', []).filter((e) => e.id !== b.dataset.hide));
+    drop(b.dataset.hide);
+  }));
+  // Events deleted elsewhere (another device, or by the organizer) quietly leave the list.
+  for (const { id } of store.get('events', [])) {
+    fetch(`/api/events/${encodeURIComponent(id)}`, { method: 'HEAD' }).then((r) => {
+      if (r.status === 404) { forgetEvent(id); drop(id); }
+    }).catch(() => { /* offline: leave the list alone */ });
+  }
 }
 
 function renderHome(formOnly) {
@@ -176,6 +205,7 @@ function renderHome(formOnly) {
       <button class="btn block" id="create-btn">Create event</button>
       <p class="error" id="create-err"></p>
     </form>`;
+  wireMyEvents();
 
   $('#start').addEventListener('change', (e) => { $('#end').min = e.target.value; if (!$('#end').value || $('#end').value < e.target.value) $('#end').value = e.target.value; });
   $('#create').addEventListener('submit', async (e) => {
@@ -240,7 +270,7 @@ async function renderEvent(id) {
   const s = { id, data: null, me: store.get('me.' + id), selected: null, saveTimer: null };
   try {
     s.data = await api('GET', `/api/events/${id}`, undefined, adminHeaders(id));
-  } catch (ex) { return fatal(ex.message); }
+  } catch (ex) { return eventMissing(id, ex); }
   // Forget an identity the organizer removed.
   if (s.me && !s.data.participants.some((p) => p.id === s.me.id)) { store.del('me.' + id); s.me = null; }
   rememberEvent(id, s.data.event.title, s.data.canManage ? 'organizer' : 'guest');
@@ -554,7 +584,7 @@ async function renderAdmin(id) {
   loading();
   const hdr = adminHeaders(id);
   let d;
-  try { d = await api('GET', `/api/events/${id}`, undefined, hdr); } catch (ex) { return fatal(ex.message); }
+  try { d = await api('GET', `/api/events/${id}`, undefined, hdr); } catch (ex) { return eventMissing(id, ex); }
   if (!d.canManage) {
     if (hdr['X-Admin-Key']) store.del('admin.' + id); // a key that no longer works
     return fatal("This device isn't set up as the organizer of this event. Open the organizer link you saved when you created it, and this device will remember it.",

@@ -132,8 +132,11 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .hero { padding: 8px 0 22px; }
 .hero h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); max-width: 18ch; }
 .hero p { margin-top: 10px; color: var(--muted); max-width: 52ch; font-size: 1.05rem; }
-.my-events a { display: flex; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); text-decoration: none; color: var(--text); }
-.my-events a:first-child { border-top: none; }
+.my-event { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); }
+.my-event:first-child { border-top: none; }
+.my-event a { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; text-decoration: none; color: var(--text); }
+.my-event a span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.my-event .link-btn { padding: 8px 0; font-weight: 500; }
 
 .join select { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); font-size: 16px; }
 .join form { flex-wrap: wrap; }
