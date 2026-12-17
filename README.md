@@ -40,7 +40,9 @@ Without email settings the app still works: messages are printed to the server l
 
 ## Deploy
 
-Any host that runs a Node or Docker app with a persistent disk will do (Render, Railway, Fly.io, a small VPS). The only state is the SQLite file, so mount a volume at `/data`:
+**Free, always-on hosting on Google Cloud:** follow the step-by-step guide in [deploy/GOOGLE-CLOUD.md](deploy/GOOGLE-CLOUD.md). A script sets up the server, HTTPS, Gmail sending and nightly backups.
+
+Any other host that runs a Node or Docker app with a persistent disk will do (Render, Railway, Fly.io, a small VPS). The only state is the SQLite file, so mount a volume at `/data`:
 
 ```bash
 docker build -t gather .
