@@ -13,32 +13,15 @@ ENV_FILE=/etc/gather.env
 if [[ $EUID -ne 0 ]]; then echo "Please run with sudo:  sudo bash setup.sh"; exit 1; fi
 say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 
-# ---------- questions (skipped if settings already exist) ----------
+# ---------- settings (skipped if they already exist) ----------
 if [[ ! -f $ENV_FILE ]]; then
-  say "A few questions first"
+  say "One question first"
   read -rp "Web address for the app (e.g. andersen-family.duckdns.org): " DOMAIN
-  read -rp "Gmail address to send invites from: " GMAIL
-  while true; do
-    read -rp "Gmail app password (the 16 letters from Google; spaces are fine): " GPASS
-    GPASS="${GPASS// /}"
-    if [[ ${#GPASS} -eq 16 ]]; then break; fi
-    echo "That was ${#GPASS} characters, but Google's app passwords are 16 letters. Please try again."
-  done
-  clear  # don't leave the password on screen
-  read -rp "Name shown on emails [Family Calendar]: " FROMNAME
-  FROMNAME="${FROMNAME:-Family Calendar}"
-  read -rp "Organizer passcode, so strangers can't create events (blank for none): " PASSCODE
   umask 077
   cat > "$ENV_FILE" <<ENV
 BASE_URL=https://$DOMAIN
 PORT=3000
 DATABASE_PATH=$DATA_DIR/scheduler.db
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_USER=$GMAIL
-SMTP_PASS=$GPASS
-MAIL_FROM="$FROMNAME <$GMAIL>"
-ORGANIZER_PASSCODE=$PASSCODE
 ENV
   umask 022
 else
@@ -127,7 +110,7 @@ systemctl restart gather
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
 sleep 3
-if curl -fsS localhost:3000/api/config >/dev/null; then
+if curl -fsS localhost:3000/ >/dev/null; then
   say "Done! Open https://$DOMAIN  (the first visit can take up to a minute while the HTTPS certificate is issued)"
 else
   echo "The app didn't start. See what went wrong with:  sudo journalctl -u gather -n 50"

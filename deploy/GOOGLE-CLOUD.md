@@ -4,7 +4,6 @@ This takes about 30–45 minutes, and most of that is clicking through Google's 
 
 - Gather running all the time on a small Google server that's covered by Google's **always-free** tier
 - A free web address like `https://andersen-family.duckdns.org`, with the padlock (HTTPS)
-- Invites sent from your Gmail account
 - An automatic backup of all the data every day
 
 > Google's screens change from time to time, so a button may be worded slightly differently from what's written here. The settings that matter are in **bold**. Getting those right is what keeps it free.
@@ -55,15 +54,7 @@ Normally the server's internet address can change when it restarts. Make it perm
 
 Your app's address will be `andersen-family.duckdns.org`.
 
-## Step 5: Let the app send email from your Gmail
-
-1. Go to **https://myaccount.google.com/security** and make sure **2-Step Verification** is turned on.
-2. Go to **https://myaccount.google.com/apppasswords**, type `Gather` as the app name, and click **Create**.
-3. Google shows a 16-letter password. **Copy it.** You'll paste it in the next step. (It only lets apps send mail as you; it isn't your real password.)
-
-Gmail allows about 500 emails a day, which is plenty.
-
-## Step 6: Install Gather on the server
+## Step 5: Install Gather on the server
 
 1. Go back to **VM instances** and click the **SSH** button next to `gather`. A black terminal window opens in your browser (approve the pop-up if asked).
 2. Copy this whole line, paste it into that window (right-click, Paste, or Ctrl+V), and press Enter:
@@ -72,21 +63,16 @@ Gmail allows about 500 emails a day, which is plenty.
    curl -fsSL https://raw.githubusercontent.com/candersen97/Scheduler/main/deploy/setup.sh -o setup.sh && sudo bash setup.sh
    ```
 
-3. It asks five questions:
-   - **Web address:** `andersen-family.duckdns.org` (your name from Step 4, without `https://`)
-   - **Gmail address:** the Gmail account from Step 5
-   - **Gmail app password:** paste the 16 letters (spaces are fine). It's checked to be 16 letters, and the screen is cleared afterwards.
-   - **Name shown on emails:** e.g. `Andersen Family Calendar`
-   - **Organizer passcode:** a word needed to start a new circle (a family or group). Recommended, so strangers can't use your server to send email. Give it to anyone you want to let run their own circle. Guests never need it.
+3. It asks for the **web address**: type `andersen-family.duckdns.org` (your name from Step 4, without `https://`).
 4. Wait 2–4 minutes. It finishes with **Done! Open https://andersen-family.duckdns.org**.
 
-## Step 7: Try it
+## Step 6: Try it
 
 Open your address on your phone and computer. The very first visit can take up to a minute while the padlock certificate is set up; after that it's quick.
 
-Start a circle (you'll need the passcode), create a test event, invite **yourself** by email, and check that the invite arrives (look in Spam the first time, and mark it "Not spam").
+Create a test event, tap **Share link** and text it to yourself, then open the link like a guest would.
 
-To sign in on another device, use **Organizer sign in** and tap the link Gather emails you.
+When you create an event, that phone or computer remembers you're the organizer. To manage it from another device, tap **Send it to myself** to save your private organizer link, and open that link on the other device.
 
 ---
 
@@ -104,7 +90,7 @@ sudo bash /opt/gather/deploy/update.sh
 ls /var/lib/gather/backups
 ```
 
-**Changing settings** (Gmail password, passcode, web address). Edit the settings file with the command below, save with Ctrl+O then Enter, exit with Ctrl+X, and then restart the app:
+**Changing settings** (such as the web address). Edit the settings file with the command below, save with Ctrl+O then Enter, exit with Ctrl+X, and then restart the app:
 
 ```bash
 sudo nano /etc/gather.env
@@ -116,17 +102,11 @@ sudo systemctl restart gather
 
 If you changed the web address, also edit `/etc/caddy/Caddyfile` the same way and run `sudo systemctl restart caddy`.
 
-**Locked out?** If email stops working and you can't sign in, these print what you need:
+**Lost an organizer link?** This lists every event with its share link and its organizer link:
 
 ```bash
-sudo /opt/gather/deploy/gather circles
+sudo /opt/gather/deploy/gather events
 ```
-
-```bash
-sudo /opt/gather/deploy/gather signin-link you@gmail.com
-```
-
-The second one prints a sign-in link; open it within 60 minutes. To make someone else an organizer: `sudo /opt/gather/deploy/gather add-organizer them@example.com`.
 
 **Something's wrong?** These show the most recent messages from the app and from the HTTPS server:
 
@@ -141,7 +121,6 @@ sudo journalctl -u caddy -n 50
 Common causes:
 - The site won't load at all: check that HTTP and HTTPS are allowed in the firewall (Step 2), and that DuckDNS has the right address (Step 4).
 - No padlock or a certificate error: the DuckDNS address was wrong or not yet updated when you installed. Fix it, then run `sudo systemctl restart caddy`.
-- Emails don't arrive: double-check the app password. The organizer page also says whether sending failed.
 
 ## What stays free
 

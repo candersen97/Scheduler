@@ -120,34 +120,13 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .hero { padding: 28px 0 22px; }
 .hero h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); max-width: 18ch; }
 .hero p { margin-top: 10px; color: var(--muted); max-width: 52ch; font-size: 1.05rem; }
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 22px 0 8px; }
-.step { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; font-size: .9rem; color: var(--muted); }
-.step b { display: block; color: var(--text); margin-bottom: 2px; }
-@media (max-width: 640px) { .steps { grid-template-columns: 1fr; } }
 .my-events a { display: flex; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); text-decoration: none; color: var(--text); }
 .my-events a:first-child { border-top: none; }
 
-.create-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.create-layout .card + .card { margin-top: 0; }
-@media (max-width: 860px) { .create-layout { grid-template-columns: 1fr; } }
-
-/* ---------- contact picker ---------- */
-.picker-list { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; background: var(--surface-2); }
-.picker-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--line); cursor: pointer; margin: 0; font-weight: 400; }
-.picker-item:first-child { border-top: none; }
-.picker-item:hover { background: var(--hover); }
-.picker-item input { width: 20px; height: 20px; accent-color: var(--brand); flex: none; }
-.picker-item .who { min-width: 0; flex: 1; }
-.picker-item .who div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picker-item .remove { flex: none; }
-.add-person { display: grid; grid-template-columns: 1fr 1.3fr auto; gap: 8px; }
-@media (max-width: 520px) { .add-person { grid-template-columns: 1fr; } }
-.pk-rename { padding: 6px 10px !important; font-size: 15px !important; margin-bottom: 2px; }
 .join select { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); font-size: 16px; }
 .join form { flex-wrap: wrap; }
 .join form input:not(.hidden) { flex-basis: 100%; }
 @media (min-width: 600px) { .join form input:not(.hidden) { flex-basis: auto; } }
-.picker-empty { padding: 18px; text-align: center; color: var(--faint); font-size: .9rem; }
 
 /* ---------- event page ---------- */
 .event-head { padding: 10px 0 18px; }
@@ -277,7 +256,6 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .admin-grid .card + .card { margin-top: 0; }
 .admin-grid .span-2 { grid-column: 1 / -1; }
 @media (max-width: 860px) { .admin-grid { grid-template-columns: 1fr; } }
-.email-cell { overflow-wrap: anywhere; }
 
 /* ---------- toast ---------- */
 #toast {
@@ -292,50 +270,9 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; margin: 0 auto 12px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- circles ---------- */
-.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-.home-grid .card + .card { margin-top: 0; }
-@media (max-width: 760px) { .home-grid { grid-template-columns: 1fr; } }
-.circle-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
-.circle-cards .card + .card { margin-top: 0; }
-.circle-card { display: block; text-decoration: none; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .1s; font: inherit; }
-.circle-card:hover { border-color: var(--brand-line); }
-.circle-card h2 { margin-bottom: 6px; }
-.circle-card.new { border-style: dashed; background: transparent; box-shadow: none; }
-.circle-card.new h2 { color: var(--brand); }
-
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
-.tab { padding: 10px 14px; font-weight: 600; text-decoration: none; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
-.tab.on { color: var(--brand); border-bottom-color: var(--brand); }
-.tab:hover { color: var(--text); }
-
-.event-list { display: grid; gap: 10px; }
-.event-list .card + .card { margin-top: 0; }
-.event-row { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; padding: 16px 18px; }
-.event-row:hover { border-color: var(--brand-line); }
-.event-row h3 { font-size: 1.05rem; }
-
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip {
-  display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; min-height: 36px;
-  border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: .9rem; font-weight: 600;
-  text-decoration: none; cursor: pointer;
+/* ---------- sharing ---------- */
+.announce { background: var(--brand-soft); border-color: var(--brand-line); }
+.announce-text {
+  white-space: pre-wrap; font: inherit; font-size: .95rem; margin: 0; padding: 12px 14px;
+  background: var(--surface); border: 1px solid var(--brand-line); border-radius: 10px; overflow-wrap: anywhere;
 }
-.chip:hover { border-color: var(--brand); }
-.chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
-.chip.some { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
-.chip:disabled { opacity: .5; cursor: default; }
-.chip-n { font-weight: 500; opacity: .75; font-size: .8rem; }
-.small-chips { margin-top: 8px; gap: 6px; }
-.small-chips .chip { min-height: 30px; padding: 4px 10px; font-size: .8rem; font-weight: 500; }
-.small-chips .chip:not(.on) { color: var(--muted); border-style: dashed; }
-.danger-link { color: var(--danger); margin-left: 14px; }
-
-.people-table { margin-top: 12px; }
-.person { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
-.person:first-child { border-top: none; }
-.person .avatar { margin-top: 4px; }
-.person-main { flex: 1; min-width: 0; }
-.person-main .p-name { padding: 6px 10px; font-weight: 600; border-color: transparent; background: transparent; margin-left: -10px; width: calc(100% + 10px); }
-.person-main .p-name:hover { border-color: var(--line); }
-.person-main .p-name:focus { background: var(--surface); }

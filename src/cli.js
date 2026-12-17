@@ -1,47 +1,31 @@
 // Maintenance commands, run on the server. On the Google Cloud server use:
 //   sudo /opt/gather/deploy/gather <command>
 //
-//   circles                               list circles and their organizers
-//   add-organizer <email> [circle-id]     make someone an organizer (of the only circle, if there's just one)
-//   signin-link <email>                   print a sign-in link, e.g. when email isn't working
-import crypto from 'node:crypto';
+//   events                 list every event, newest first, with its organizer link
+//   organizer-link <id>    print one event's organizer link (if the organizer lost theirs)
 import { openDb } from './db.js';
 
 const db = openDb();
 const [cmd, ...args] = process.argv.slice(2);
 const base = (process.env.BASE_URL || 'http://localhost:' + (process.env.PORT || 3000)).replace(/\/$/, '');
+const adminUrl = (ev) => `${base}/e/${ev.id}/admin#key=${ev.admin_key}`;
 
-function fail(msg) { console.error(msg); process.exit(1); }
-
-function circleFor(id) {
-  const all = db.prepare('SELECT id, name FROM circles ORDER BY created_at').all();
-  if (id) return all.find((c) => c.id === id) || fail(`No circle with id ${id}. Run "circles" to list them.`);
-  if (all.length === 1) return all[0];
-  fail(all.length ? 'There is more than one circle; add its id. Run "circles" to list them.' : 'There are no circles yet.');
-}
-
-if (cmd === 'circles') {
-  const circles = db.prepare('SELECT id, name FROM circles ORDER BY created_at').all();
-  if (!circles.length) console.log('No circles yet.');
-  for (const c of circles) {
-    const orgs = db.prepare(`SELECT o.email, o.name FROM organizers o JOIN circle_organizers co ON co.organizer_id = o.id WHERE co.circle_id = ?`).all(c.id);
-    console.log(`${c.id}  ${c.name}\n    organizers: ${orgs.map((o) => `${o.name || ''} <${o.email}>`).join(', ') || '(none)'}`);
+if (cmd === 'events') {
+  const events = db.prepare(`SELECT e.*, (SELECT COUNT(*) FROM participants p WHERE p.event_id = e.id) AS people
+    FROM events e ORDER BY e.created_at DESC`).all();
+  if (!events.length) console.log('No events yet.');
+  for (const ev of events) {
+    console.log(`${ev.title}  (${ev.start_date} to ${ev.end_date}, by ${ev.creator_name}, ${ev.people} responded${ev.final_date ? `, set for ${ev.final_date}` : ''})`);
+    console.log(`    share:     ${base}/e/${ev.id}`);
+    console.log(`    organizer: ${adminUrl(ev)}\n`);
   }
-} else if (cmd === 'add-organizer') {
-  const email = (args[0] || '').trim().toLowerCase();
-  if (!email.includes('@')) fail('Usage: add-organizer <email> [circle-id]');
-  const circle = circleFor(args[1]);
-  db.prepare('INSERT OR IGNORE INTO organizers (email) VALUES (?)').run(email);
-  const o = db.prepare('SELECT id FROM organizers WHERE email = ?').get(email);
-  db.prepare('INSERT OR IGNORE INTO circle_organizers (circle_id, organizer_id) VALUES (?, ?)').run(circle.id, o.id);
-  console.log(`${email} is now an organizer of "${circle.name}". They can sign in from the site with that email.`);
-} else if (cmd === 'signin-link') {
-  const email = (args[0] || '').trim().toLowerCase();
-  const o = db.prepare('SELECT id FROM organizers WHERE email = ?').get(email) || fail(`${email} isn't an organizer. Use add-organizer first.`);
-  const token = crypto.randomBytes(32).toString('base64url');
-  db.prepare("INSERT INTO login_links (token_hash, organizer_id, expires_at) VALUES (?, ?, datetime('now', '+60 minutes'))")
-    .run(crypto.createHash('sha256').update(token).digest('hex'), o.id);
-  console.log(`Open this within 60 minutes to sign in as ${email}:\n${base}/signin#t=${token}`);
+} else if (cmd === 'organizer-link') {
+  const ev = db.prepare('SELECT * FROM events WHERE id = ?').get(args[0] || '');
+  if (!ev) {
+    console.error('Usage: organizer-link <event-id>   (the id is the part after /e/ in the link; run "events" to list them)');
+    process.exit(1);
+  }
+  console.log(adminUrl(ev));
 } else {
-  console.log('Commands: circles | add-organizer <email> [circle-id] | signin-link <email>');
+  console.log('Commands: events | organizer-link <event-id>');
 }

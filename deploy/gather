@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run a Gather maintenance command with the server's settings, e.g.:
-#   sudo /opt/gather/deploy/gather circles
+#   sudo /opt/gather/deploy/gather events
 set -euo pipefail
 set -a; . /etc/gather.env; set +a
 cd /opt/gather
