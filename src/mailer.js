@@ -41,15 +41,15 @@ export function prettyDate(iso, opts = {}) {
 }
 
 function layout(bodyHtml) {
-  return `<!doctype html><html><body style="margin:0;background:#f6f3ee;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2a2e">
+  return `<!doctype html><html><body style="margin:0;background:#faf4ee;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#2d211b">
 <div style="max-width:520px;margin:0 auto;padding:28px 20px">
-<div style="background:#fff;border-radius:14px;padding:28px 24px;border:1px solid #e7e1d8">${bodyHtml}</div>
-<p style="font-size:12px;color:#7a8186;text-align:center;margin-top:16px">Sent by Gather, a group date finder. No account needed.</p>
+<div style="background:#fff;border-radius:14px;padding:28px 24px;border:1px solid #eddcce">${bodyHtml}</div>
+<p style="font-size:12px;color:#9a877b;text-align:center;margin-top:16px">Sent by Gather, a group date finder. No account needed.</p>
 </div></body></html>`;
 }
 
 function button(href, label) {
-  return `<p style="margin:24px 0"><a href="${esc(href)}" style="background:#1f6f5c;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600;display:inline-block">${esc(label)}</a></p>`;
+  return `<p style="margin:24px 0"><a href="${esc(href)}" style="background:#c2410c;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600;display:inline-block">${esc(label)}</a></p>`;
 }
 
 export function inviteEmail({ event, link }) {
@@ -64,29 +64,31 @@ ${link}
 `;
   const html = layout(`
 <h1 style="font-size:22px;margin:0 0 8px">${esc(event.title)}</h1>
-<p style="margin:0 0 16px;color:#4b5559">${esc(event.creator_name)} wants to know which days work for you.</p>
+<p style="margin:0 0 16px;color:#6d5a4f">${esc(event.creator_name)} wants to know which days work for you.</p>
 <p style="margin:0"><strong>Dates being considered:</strong><br>${esc(range)}</p>
 ${event.description ? `<p style="white-space:pre-wrap">${esc(event.description)}</p>` : ''}
 ${button(link, 'Pick the days that work')}
-<p style="font-size:13px;color:#7a8186">No sign-up needed. Just type your name and tap the days you're free.</p>`);
+<p style="font-size:13px;color:#9a877b">No sign-up needed. Just type your name and tap the days you're free.</p>`);
   return { subject, text, html };
 }
 
-export function organizerEmail({ event, adminLink, shareLink }) {
-  const subject = `Your organizer link for ${event.title}`;
-  const text = `You created "${event.title}".
+export function signInEmail({ link, circleName, addedBy }) {
+  const subject = addedBy ? `${addedBy} added you as an organizer of ${circleName}` : 'Your Gather sign-in link';
+  const intro = addedBy
+    ? `${addedBy} added you as an organizer of "${circleName}" on Gather. You can create events, invite people and lock in dates.`
+    : 'Tap the button to sign in to Gather on this device.';
+  const text = `${intro}
 
-Keep this organizer link private. Use it to invite more people and to lock in the final date:
-${adminLink}
+Sign in (no password needed):
+${link}
 
-Link to share with anyone else:
-${shareLink}
+This link works once and expires in 60 minutes${addedBy ? '. If it has expired, go to the site and enter your email to get a new one.' : '. If you didn\'t ask for it, you can ignore this email.'}
 `;
   const html = layout(`
-<h1 style="font-size:22px;margin:0 0 8px">${esc(event.title)}</h1>
-<p>Keep this organizer link private. Use it to invite more people and to lock in the final date.</p>
-${button(adminLink, 'Open organizer page')}
-<p style="font-size:13px;color:#4b5559">Link to share with anyone else:<br><a href="${esc(shareLink)}">${esc(shareLink)}</a></p>`);
+<h1 style="font-size:22px;margin:0 0 8px">${addedBy ? `You're an organizer of ${esc(circleName)}` : 'Sign in to Gather'}</h1>
+<p style="margin:0;color:#6d5a4f">${esc(intro)}</p>
+${button(link, 'Sign in')}
+<p style="font-size:13px;color:#9a877b">No password needed. This link works once and expires in 60 minutes.${addedBy ? ' If it has expired, go to the site and enter your email to get a new one.' : " If you didn't ask for it, you can ignore this email."}</p>`);
   return { subject, text, html };
 }
 
@@ -99,7 +101,7 @@ Details and who's coming:
 ${link}
 `;
   const html = layout(`
-<p style="margin:0;color:#1f6f5c;font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:12px">It's set</p>
+<p style="margin:0;color:#c2410c;font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:12px">It's set</p>
 <h1 style="font-size:22px;margin:6px 0 4px">${esc(event.title)}</h1>
 <p style="font-size:18px;margin:0 0 16px"><strong>${esc(when)}</strong></p>
 ${event.final_message ? `<p style="white-space:pre-wrap">${esc(event.final_message)}</p>` : ''}

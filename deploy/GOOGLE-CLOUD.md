@@ -77,20 +77,22 @@ Gmail allows about 500 emails a day, which is plenty.
    - **Gmail address:** the Gmail account from Step 5
    - **Gmail app password:** paste the 16 letters (spaces are fine). It's checked to be 16 letters, and the screen is cleared afterwards.
    - **Name shown on emails:** e.g. `Andersen Family Calendar`
-   - **Organizer passcode:** a word you'll need to create events. Recommended, because without one anyone who finds the site could see your saved email list. Guests following an invite link never need it.
+   - **Organizer passcode:** a word needed to start a new circle (a family or group). Recommended, so strangers can't use your server to send email. Give it to anyone you want to let run their own circle. Guests never need it.
 4. Wait 2–4 minutes. It finishes with **Done! Open https://andersen-family.duckdns.org**.
 
 ## Step 7: Try it
 
 Open your address on your phone and computer. The very first visit can take up to a minute while the padlock certificate is set up; after that it's quick.
 
-Create a test event, invite **yourself** by email, and check that the invite arrives (look in Spam the first time, and mark it "Not spam").
+Start a circle (you'll need the passcode), create a test event, invite **yourself** by email, and check that the invite arrives (look in Spam the first time, and mark it "Not spam").
+
+To sign in on another device, use **Organizer sign in** and tap the link Gather emails you.
 
 ---
 
 ## Later on
 
-**Getting app updates.** When the app has been improved, click **SSH** on the server and run the command below. It ends with "Updated to …" followed by the name of the newest change.
+**Getting app updates.** When the app has been improved, click **SSH** on the server and run the command below. It saves a backup of your data first, then ends with "Updated to …" followed by the name of the newest change.
 
 ```bash
 sudo bash /opt/gather/deploy/update.sh
@@ -113,6 +115,18 @@ sudo systemctl restart gather
 ```
 
 If you changed the web address, also edit `/etc/caddy/Caddyfile` the same way and run `sudo systemctl restart caddy`.
+
+**Locked out?** If email stops working and you can't sign in, these print what you need:
+
+```bash
+sudo /opt/gather/deploy/gather circles
+```
+
+```bash
+sudo /opt/gather/deploy/gather signin-link you@gmail.com
+```
+
+The second one prints a sign-in link; open it within 60 minutes. To make someone else an organizer: `sudo /opt/gather/deploy/gather add-organizer them@example.com`.
 
 **Something's wrong?** These show the most recent messages from the app and from the HTTPS server:
 

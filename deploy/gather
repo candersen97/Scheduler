@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Run a Gather maintenance command with the server's settings, e.g.:
+#   sudo /opt/gather/deploy/gather circles
+set -euo pipefail
+set -a; . /etc/gather.env; set +a
+cd /opt/gather
+exec runuser -u gather --preserve-environment -- /usr/local/bin/node --disable-warning=ExperimentalWarning src/cli.js "$@"
