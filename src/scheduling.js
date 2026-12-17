@@ -24,41 +24,74 @@ export function daysBetween(start, end) {
   return Math.round((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000);
 }
 
+export const DAY_MINUTES = 1440;
+export const STEP = 30; // times are in half-hour steps, counted in minutes from midnight
+
+/** A time of day in minutes, on the half hour: 0 (midnight) to 1440 (the end of the day). */
+export function isValidTime(m) {
+  return Number.isInteger(m) && m >= 0 && m <= DAY_MINUTES && m % STEP === 0;
+}
+
 /**
- * Pick the best date(s).
+ * The best time on one day: the most people free at the same moment, for at
+ * least `need` minutes. People without hours are free all day.
  *
- * - If at least one date works for everyone who has responded, the earliest
- *   such date is the single best date.
- * - Otherwise the date(s) with the most people available win; ties are all
- *   returned, in date order.
+ * Returns { count, start, end }: start/end is the window when all of those
+ * people overlap, or null when they're all free all day (so no time matters).
+ */
+export function bestSlot(windows, need = STEP) {
+  let best = { count: 0, start: null, end: null };
+  if (!windows.length) return best;
+  for (let t = 0; t + need <= DAY_MINUTES; t += STEP) {
+    const here = windows.filter(([s, e]) => s <= t && t + need <= e);
+    if (here.length > best.count) {
+      const limited = here.filter(([s, e]) => s > 0 || e < DAY_MINUTES);
+      best = limited.length
+        ? { count: here.length, start: Math.max(...here.map((w) => w[0])), end: Math.min(...here.map((w) => w[1])) }
+        : { count: here.length, start: null, end: null };
+    }
+  }
+  return best;
+}
+
+/**
+ * Pick the best date(s), and the best time on each.
+ *
+ * A day's score is how many people can be there at the same time, for the
+ * event's length (any half hour when no length is set). Then:
+ * - If at least one day works for everyone who has responded, the earliest
+ *   such day is the single best date.
+ * - Otherwise the day(s) with the highest score win; ties are all returned,
+ *   in date order.
  *
  * @param {string[]} dates          every date in the event's range, ascending
  * @param {{id:number}[]} people     everyone who has responded
- * @param {{participant_id:number,date:string}[]} availability
+ * @param {{participant_id:number,date:string,start_min?:number|null,end_min?:number|null}[]} availability
+ * @param {number|null} durationMin  how long the event runs, if the organizer said
  */
-export function computeBest(dates, people, availability) {
+export function computeBest(dates, people, availability, durationMin = null) {
   const total = people.length;
-  const counts = new Map(dates.map((d) => [d, 0]));
+  const need = durationMin || STEP;
+  const windows = new Map(dates.map((d) => [d, []]));
   for (const a of availability) {
-    if (counts.has(a.date)) counts.set(a.date, counts.get(a.date) + 1);
+    if (!windows.has(a.date)) continue;
+    const s = a.start_min ?? 0, e = a.end_min ?? DAY_MINUTES;
+    windows.get(a.date).push([s, e]);
   }
+  const slots = {};
+  for (const [d, w] of windows) {
+    const slot = bestSlot(w, need);
+    if (slot.count) slots[d] = slot;
+  }
+  const score = (d) => slots[d]?.count ?? 0;
 
-  const result = { total, dates: [], count: 0, everyone: false };
+  const result = { total, dates: [], count: 0, everyone: false, slots };
   if (total === 0) return result;
 
-  const everyoneDate = dates.find((d) => counts.get(d) === total);
-  if (everyoneDate) {
-    return { total, dates: [everyoneDate], count: total, everyone: true };
-  }
+  const everyoneDate = dates.find((d) => score(d) === total);
+  if (everyoneDate) return { ...result, dates: [everyoneDate], count: total, everyone: true };
 
-  let max = 0;
-  for (const c of counts.values()) max = Math.max(max, c);
+  const max = Math.max(0, ...dates.map(score));
   if (max === 0) return result;
-
-  return {
-    total,
-    dates: dates.filter((d) => counts.get(d) === max),
-    count: max,
-    everyone: false,
-  };
+  return { ...result, dates: dates.filter((d) => score(d) === max), count: max };
 }

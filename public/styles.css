@@ -216,7 +216,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .day.mine.best .star { color: #f2c96b; }
 .day.final { box-shadow: 0 0 0 3px var(--brand-ink), 0 0 0 6px var(--brand-line); }
 .day.selected { outline: 3px solid var(--selected); outline-offset: 2px; }
-.day .note-dot { position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .7; }
+.day .note-dot { position: absolute; bottom: 4px; left: 5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .7; }
 @media (min-width: 700px) {
   .day { min-height: 56px; border-radius: 12px; }
   .day .num { font-size: 1.05rem; }
@@ -299,3 +299,53 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
   white-space: pre-wrap; font: inherit; font-size: .95rem; margin: 0; padding: 12px 14px;
   background: var(--surface); border: 1px solid var(--brand-line); border-radius: 10px; overflow-wrap: anywhere;
 }
+
+/* ---------- hours ---------- */
+.seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--hover); border-radius: 10px; padding: 3px; margin-top: 12px; }
+.seg button { border: none; background: transparent; padding: 9px 8px; border-radius: 8px; font-weight: 600; font-size: .9rem; color: var(--muted); cursor: pointer; }
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(30, 51, 48, .12); }
+.hours { margin-top: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  padding: 6px 12px; min-height: 34px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface);
+  font-size: .85rem; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.chip.on { background: var(--mine); border-color: var(--mine); color: #fff; }
+
+/* Two range inputs stacked on one track. --from and --to are 0..1 along it. */
+.hours-range { position: relative; height: 44px; margin-top: 10px; --thumb: 28px; }
+.hours-range .track, .hours-range .fill { position: absolute; top: 19px; height: 6px; border-radius: 3px; }
+.hours-range .track { left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); background: var(--line); }
+.hours-range .fill {
+  background: var(--mine);
+  left: calc(var(--thumb) / 2 + var(--from) * (100% - var(--thumb)));
+  right: calc(var(--thumb) / 2 + (1 - var(--to)) * (100% - var(--thumb)));
+}
+.hours-range input[type=range] {
+  position: absolute; left: 0; top: 8px; width: 100%; height: var(--thumb); margin: 0; padding: 0;
+  background: none; border: none; -webkit-appearance: none; appearance: none; pointer-events: none; z-index: 1;
+}
+.hours-range input[type=range]:focus { outline: none; box-shadow: none; }
+.hours-range input[type=range]::-webkit-slider-runnable-track { height: var(--thumb); background: transparent; border: none; }
+.hours-range input[type=range]::-moz-range-track { height: var(--thumb); background: transparent; border: none; }
+.hours-range input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; pointer-events: auto; width: var(--thumb); height: var(--thumb); border-radius: 50%;
+  background: #fff; border: 2px solid var(--mine); box-shadow: 0 1px 4px rgba(30, 51, 48, .25); cursor: grab;
+}
+.hours-range input[type=range]::-moz-range-thumb {
+  pointer-events: auto; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--mine); box-shadow: 0 1px 4px rgba(30, 51, 48, .25); cursor: grab;
+}
+.hours-range input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--brand-line); }
+.ticks { display: flex; justify-content: space-between; font-size: .7rem; color: var(--faint); padding: 0 4px; }
+.hours-label { font-weight: 700; font-size: 1.05rem; margin-top: 8px; }
+
+.overlap { background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: .88rem; color: var(--gold-ink); }
+.who-free { flex: 1; min-width: 0; }
+.who-line { display: flex; justify-content: space-between; gap: 8px; }
+.tl { position: relative; height: 5px; border-radius: 3px; background: var(--line); margin-top: 5px; }
+.tl-fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--brand); opacity: .75; }
+
+/* your hours on the calendar squares, e.g. "4p+" */
+.day .hrs { font-size: .56rem; font-weight: 700; line-height: 1; margin-top: 3px; opacity: .9; letter-spacing: -.01em; white-space: nowrap; }
+@media (min-width: 700px) { .day .hrs { font-size: .68rem; } }

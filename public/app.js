@@ -85,6 +85,46 @@ function todayIso() {
   return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10);
 }
 
+// ---------- times of day: minutes from midnight, half-hour steps; 1440 = the end of the day ----------
+const DAY_END = 1440;
+const SLIDER_MIN = 6 * 60; // the hours slider runs from 6 AM to late
+const at = (m) => new Date(Date.UTC(2000, 0, 1, 0, m));
+/** "4:00 PM" */
+const fmtTime = (m) => (m >= DAY_END ? 'late' : at(m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }));
+/** "4 PM", "4:30 PM" */
+const fmtTimeShort = (m) => (m >= DAY_END ? 'late'
+  : at(m).toLocaleTimeString(undefined, { hour: 'numeric', minute: m % 60 ? '2-digit' : undefined, timeZone: 'UTC' }));
+/** "4p", "4:30p": for the small calendar squares */
+function tinyTime(m) {
+  const h = Math.floor(m / 60) % 24, mm = m % 60;
+  return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'a' : 'p'}`;
+}
+const hasHours = (day) => day && day.start != null;
+function hoursText(day) {
+  if (!hasHours(day)) return 'All day';
+  return `${fmtTimeShort(day.start)} – ${fmtTimeShort(day.end)}`;
+}
+function tinyHours(day) {
+  if (!hasHours(day)) return '';
+  return day.end >= DAY_END ? `${tinyTime(day.start)}+` : `${tinyTime(day.start)}–${tinyTime(day.end)}`;
+}
+function durationText(min) {
+  if (!min) return '';
+  const h = min / 60;
+  return `about ${h} hour${h === 1 ? '' : 's'}`;
+}
+const DURATIONS = [60, 90, 120, 180, 240, 300, 360, 480];
+function durationOptions(selected) {
+  return `<option value="">Not sure yet</option>${DURATIONS.map((m) => `<option value="${m}" ${m === selected ? 'selected' : ''}>${m / 60} hour${m === 60 ? '' : 's'}</option>`).join('')}`;
+}
+const HOUR_PRESETS = [['Morning', 8 * 60, 12 * 60], ['Afternoon', 12 * 60, 17 * 60], ['Evening', 17 * 60, DAY_END], ['Daytime', 9 * 60, 17 * 60]];
+/** A timeline bar for someone's hours on a day, on the same 6 AM–late scale as the slider. */
+function hoursBar(day) {
+  const pos = (m) => (Math.max(0, Math.min(1, (m - SLIDER_MIN) / (DAY_END - SLIDER_MIN))) * 100).toFixed(1);
+  const [a, b] = hasHours(day) ? [day.start, day.end] : [SLIDER_MIN, DAY_END];
+  return `<div class="tl" aria-hidden="true"><div class="tl-fill" style="left:${pos(a)}%;right:${(100 - pos(b)).toFixed(1)}%"></div></div>`;
+}
+
 async function copy(text, done = 'Copied') {
   try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Copy this:', text); }
 }
@@ -101,8 +141,9 @@ async function share(text, url) {
 const inviteMessage = (ev) =>
   `Help pick a day for ${ev.title}! Tap the days you're free (${rangeText(ev)}). No sign-up, just your name:`;
 
+const finalText = (ev) => `${fmtLong(ev.finalDate)}${ev.finalTime != null ? ` at ${fmtTime(ev.finalTime)}` : ''}`;
 function announcement(ev) {
-  return `${ev.title} is set for ${fmtLong(ev.finalDate)}!${ev.finalMessage ? `\n\n${ev.finalMessage}` : ''}\n\nDetails:`;
+  return `${ev.title} is set for ${finalText(ev)}!${ev.finalMessage ? `\n\n${ev.finalMessage}` : ''}\n\nDetails:`;
 }
 
 // ---------- router ----------
@@ -198,6 +239,8 @@ function renderHome(formOnly) {
         <div class="field" style="margin:0"><label for="start">Earliest date</label><input id="start" type="date" min="${today}" required></div>
         <div class="field" style="margin:0"><label for="end">Latest date</label><input id="end" type="date" min="${today}" required></div>
       </div>
+      <div class="field"><label for="dur">About how long? <span class="hint">optional, helps pick a start time</span></label>
+        <select id="dur">${durationOptions(null)}</select></div>
       <div class="field"><label for="desc">Details <span class="hint">optional</span></label>
         <textarea id="desc" maxlength="2000" placeholder="Potluck at Grandma's. Bring a dish!"></textarea></div>
       <div class="field"><label for="cname">Your name <span class="hint">shown to everyone</span></label>
@@ -219,6 +262,7 @@ function renderHome(formOnly) {
       const body = {
         title: $('#title').value, description: $('#desc').value,
         startDate: $('#start').value, endDate: $('#end').value, creatorName: $('#cname').value,
+        durationMin: $('#dur').value ? Number($('#dur').value) : null,
       };
       const res = await api('POST', '/api/events', body);
       store.set('admin.' + res.id, res.adminKey);
@@ -284,7 +328,7 @@ async function renderEvent(id) {
           <button class="btn secondary small" id="share">Share</button>
           ${isAdmin ? `<a class="btn small" href="/e/${esc(id)}/admin" data-link>Organizer tools</a>` : ''}
         </div></div>
-      <p class="event-meta">Organized by ${esc(ev.creatorName)} · ${esc(rangeText(ev))}</p>
+      <p class="event-meta">Organized by ${esc(ev.creatorName)} · ${esc(rangeText(ev))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''}</p>
       ${ev.description ? `<p class="event-desc">${esc(ev.description)}</p>` : ''}
     </section>
     <div id="best"></div>
@@ -307,16 +351,28 @@ async function renderEvent(id) {
   const total = () => s.data.participants.length;
   const myDays = () => s.data.participants.find((p) => p.id === s.me?.id)?.days ?? {};
   const freeOn = (date) => s.data.participants.filter((p) => date in p.days);
+  const slotOn = (date) => s.data.best.slots?.[date];
+  /** "Saturday, December 26, 2026 · 4:00 PM" when hours narrow the day down. */
+  const dateWithTime = (d, long = true) => {
+    const slot = slotOn(d);
+    const day = long ? fmtLong(d) : fmtMed(d);
+    return slot?.start != null ? `${day} · ${long ? fmtTime(slot.start) : fmtTimeShort(slot.start)}` : day;
+  };
+  const windowText = (slot) => `${fmtTimeShort(slot.start)} – ${fmtTimeShort(slot.end)}`;
 
   function drawBest() {
     const { event: e, best } = s.data;
     const el = $('#best');
     if (e.finalDate) {
-      const going = freeOn(e.finalDate);
+      // Who can make it: everyone free that day, or only those free at the start time if one is set.
+      const going = freeOn(e.finalDate).filter((p) => {
+        const w = p.days[e.finalDate];
+        return e.finalTime == null || !hasHours(w) || (w.start <= e.finalTime && e.finalTime < w.end);
+      });
       el.innerHTML = `<div class="best final">
         <div class="best-label">It's set</div>
-        <div class="best-dates"><button class="best-date" data-date="${e.finalDate}" style="color:#fff">${esc(fmtLong(e.finalDate))}</button></div>
-        <p class="muted small">${plural(going.length, 'person', 'people')} said this day works.</p>
+        <div class="best-dates"><button class="best-date" data-date="${e.finalDate}" style="color:#fff">${esc(fmtLong(e.finalDate))}${e.finalTime != null ? ` · ${esc(fmtTime(e.finalTime))}` : ''}</button></div>
+        <p class="muted small">${plural(going.length, 'person', 'people')} said ${e.finalTime != null ? 'that time' : 'this day'} works.</p>
         ${e.finalMessage ? `<p class="final-msg">${esc(e.finalMessage)}</p>` : ''}
       </div>`;
     } else if (!best.total) {
@@ -324,14 +380,18 @@ async function renderEvent(id) {
     } else if (!best.dates.length) {
       el.innerHTML = `<div class="best"><div class="best-label">Best day so far</div><p style="margin-top:6px">${plural(best.total, 'person has', 'people have')} responded, but no days are marked yet.</p></div>`;
     } else if (best.everyone) {
-      el.innerHTML = `<div class="best all"><div class="best-label">Best day so far · works for everyone</div>
-        <div class="best-dates"><button class="best-date" data-date="${best.dates[0]}">${esc(fmtLong(best.dates[0]))}</button></div>
-        <p class="muted small">The earliest day all ${best.total} people who've responded can make it.</p></div>`;
+      const d = best.dates[0], slot = slotOn(d);
+      el.innerHTML = `<div class="best all"><div class="best-label">Best ${slot?.start != null ? 'time' : 'day'} so far · works for everyone</div>
+        <div class="best-dates"><button class="best-date" data-date="${d}">${esc(dateWithTime(d))}</button></div>
+        <p class="muted small">${slot?.start != null
+          ? `All ${best.total} people who've responded can make ${esc(windowText(slot))} that day.`
+          : `The earliest day all ${best.total} people who've responded can make it.`}</p></div>`;
     } else {
       const multi = best.dates.length > 1;
+      const one = slotOn(best.dates[0]);
       el.innerHTML = `<div class="best"><div class="best-label">${multi ? `Tied for best · ${best.dates.length} days` : 'Best day so far'}</div>
-        <div class="best-dates ${multi ? 'multi' : ''}">${best.dates.map((d) => `<button class="best-date" data-date="${d}">${esc(multi ? fmtMed(d) : fmtLong(d))}</button>`).join('')}</div>
-        <p class="muted small">No day works for everyone yet. ${best.count} of ${best.total} people can make ${multi ? 'each of these' : 'it'}.</p></div>`;
+        <div class="best-dates ${multi ? 'multi' : ''}">${best.dates.map((d) => `<button class="best-date" data-date="${d}">${esc(dateWithTime(d, !multi))}</button>`).join('')}</div>
+        <p class="muted small">No day works for everyone yet. ${best.count} of ${best.total} people can make ${multi ? 'each of these' : 'it'}${!multi && one?.start != null ? `, ${esc(windowText(one))}` : ''}.</p></div>`;
     }
     $$('.best-date', el).forEach((b) => b.addEventListener('click', () => { select(b.dataset.date); $(`.day[data-date="${b.dataset.date}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }));
   }
@@ -424,11 +484,12 @@ async function renderEvent(id) {
         const ratio = t ? c / t : 0;
         const alpha = c ? 0.1 + ratio * 0.7 : 0;
         const cls = ['day', iso in mine && 'mine', bestSet.has(iso) && 'best', e.finalDate === iso && 'final', s.selected === iso && 'selected', alpha > 0.55 && 'dark'].filter(Boolean).join(' ');
-        const label = `${fmtLong(iso)}: ${c} of ${t} free${iso in mine ? ', works for you' : ''}${bestSet.has(iso) ? ', best day' : ''}`;
+        const label = `${fmtLong(iso)}: ${c} of ${t} free${iso in mine ? `, works for you${hasHours(mine[iso]) ? ` ${hoursText(mine[iso])}` : ''}` : ''}${bestSet.has(iso) ? ', best day' : ''}`;
         cells += `<button type="button" class="${cls}" data-date="${iso}" style="background:${alpha ? `rgba(var(--heat),${alpha.toFixed(2)})` : ''}" aria-label="${esc(label)}" aria-pressed="${iso in mine}">
           ${bestSet.has(iso) ? '<span class="star" aria-hidden="true">★</span>' : ''}
           <span class="num">${d}</span>${t ? `<span class="count">${c}/${t}</span>` : ''}
-          ${mine[iso] ? '<span class="note-dot" aria-hidden="true"></span>' : ''}</button>`;
+          ${hasHours(mine[iso]) ? `<span class="hrs">${esc(tinyHours(mine[iso]))}</span>` : ''}
+          ${mine[iso]?.note ? '<span class="note-dot" aria-hidden="true"></span>' : ''}</button>`;
         cellList.push({ html: cells, inRange: true });
       }
       // Only show the weeks that touch the event's range.
@@ -448,7 +509,7 @@ async function renderEvent(id) {
     el.classList.toggle('open', Boolean(d));
     document.body.classList.toggle('sheet-open', Boolean(d));
     if (!d) {
-      el.innerHTML = `<p class="panel-empty">${s.me ? 'Tap a day on the calendar to mark it, add a note like “only after 4pm”, and see who else is free.' : 'Tap any day to see who can make it.'}</p>`;
+      el.innerHTML = `<p class="panel-empty">${s.me ? 'Tap a day on the calendar to mark it. A marked day means all day; you can narrow it to certain hours, and see who else is free.' : 'Tap any day to see who can make it.'}</p>`;
       return;
     }
     const free = freeOn(d);
@@ -456,6 +517,7 @@ async function renderEvent(id) {
     const mine = myDays();
     const on = d in mine;
     const isBest = !s.data.event.finalDate && s.data.best.dates.includes(d);
+    const anyHours = free.some((p) => hasHours(p.days[d]));
     el.innerHTML = `
       <div class="row" style="align-items:flex-start">
         <div style="flex:1;min-width:0"><h2>${esc(fmtLong(d))}</h2>
@@ -465,18 +527,24 @@ async function renderEvent(id) {
       ${s.me ? `
         <div style="margin-top:14px">
           <button class="toggle-avail ${on ? 'on' : ''}" id="ptoggle" aria-pressed="${on}"><span class="box"></span>${on ? 'This day works for me' : 'Mark this day as working for me'}</button>
-          ${on ? `<div class="field" style="margin-top:12px"><label for="pnote">Any details? <span class="hint">optional</span></label>
-            <input type="text" id="pnote" maxlength="200" placeholder="e.g. only available after 4pm" value="${esc(mine[d])}">
+          ${on ? `${hoursControl(mine[d])}
+            <div class="field" style="margin-top:14px"><label for="pnote">Any details? <span class="hint">optional</span></label>
+            <input type="text" id="pnote" maxlength="200" placeholder="e.g. bringing the kids" value="${esc(mine[d].note)}">
             <div class="saving" id="psaving"></div></div>` : ''}
         </div>` : '<p class="notice" style="margin-top:12px">Enter your name above to mark days.</p>'}
       <div style="margin-top:16px">
+        ${overlapNote(d, free)}
         <h3 style="margin-bottom:6px">Free (${free.length})</h3>
-        ${free.length ? `<ul class="people">${free.map((p) => `<li>${avatar(p.name)}<div><div>${esc(p.name)}${p.id === s.me?.id ? ' <span class="faint">(you)</span>' : ''}</div>${p.days[d] ? `<div class="note">“${esc(p.days[d])}”</div>` : ''}</div></li>`).join('')}</ul>` : '<p class="faint small">No one yet.</p>'}
+        ${free.length ? `<ul class="people">${free.map((p) => `<li>${avatar(p.name)}<div class="who-free">
+          <div class="who-line"><span>${esc(p.name)}${p.id === s.me?.id ? ' <span class="faint">(you)</span>' : ''}</span>${anyHours ? `<span class="faint small">${esc(hoursText(p.days[d]))}</span>` : ''}</div>
+          ${anyHours ? hoursBar(p.days[d]) : ''}
+          ${p.days[d].note ? `<div class="note">“${esc(p.days[d].note)}”</div>` : ''}</div></li>`).join('')}</ul>` : '<p class="faint small">No one yet.</p>'}
         ${notFree.length ? `<h3 style="margin:14px 0 6px">Can't make it (${notFree.length})</h3>
           <ul class="people off">${notFree.map((p) => `<li>${avatar(p.name)}<div>${esc(p.name)}${p.id === s.me?.id ? ' <span class="faint">(you)</span>' : ''}</div></li>`).join('')}</ul>` : ''}
       </div>`;
     $('#pclose')?.addEventListener('click', () => select(null));
     $('#ptoggle')?.addEventListener('click', () => setDay(d, !on));
+    if (on) wireHours(d);
     const note = $('#pnote');
     if (note) {
       note.addEventListener('input', () => {
@@ -487,6 +555,65 @@ async function renderEvent(id) {
       note.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); note.blur(); } });
       note.addEventListener('blur', () => { if (s.saveTimer) { clearTimeout(s.saveTimer); saveNote(d, note.value); } });
     }
+  }
+
+  /** "All day | Only some hours", and when some: presets and a from/to slider. */
+  function hoursControl(day) {
+    const some = hasHours(day);
+    const from = some ? Math.max(day.start, SLIDER_MIN) : 16 * 60, to = some ? day.end : DAY_END;
+    return `<div class="seg" role="group" aria-label="Which hours">
+        <button type="button" data-mode="all" class="${some ? '' : 'on'}" aria-pressed="${!some}">All day</button>
+        <button type="button" data-mode="some" class="${some ? 'on' : ''}" aria-pressed="${some}">Only some hours</button></div>
+      ${some ? `<div class="hours">
+        <div class="chips">${HOUR_PRESETS.map(([name, a, b]) => `<button type="button" class="chip ${a === from && b === to ? 'on' : ''}" data-from="${a}" data-to="${b}">${name}</button>`).join('')}</div>
+        <div class="hours-range" style="--from:${(from - SLIDER_MIN) / (DAY_END - SLIDER_MIN)};--to:${(to - SLIDER_MIN) / (DAY_END - SLIDER_MIN)}">
+          <div class="track"></div><div class="fill"></div>
+          <input type="range" id="hfrom" min="${SLIDER_MIN}" max="${DAY_END}" step="30" value="${from}" aria-label="Free from">
+          <input type="range" id="hto" min="${SLIDER_MIN}" max="${DAY_END}" step="30" value="${to}" aria-label="Free until">
+        </div>
+        <div class="ticks" aria-hidden="true"><span>6a</span><span>9a</span><span>noon</span><span>3p</span><span>6p</span><span>9p</span><span>late</span></div>
+        <div class="hours-label" id="hlabel">${esc(fmtTime(from))} to ${esc(fmtTime(to))}</div>
+      </div>` : ''}`;
+  }
+
+  /** The best overlap on this day, from the server's best-time calculation. */
+  function overlapNote(d, free) {
+    const slot = slotOn(d);
+    if (!slot || slot.start == null || free.length < 2) return '';
+    const len = s.data.event.durationMin;
+    const who = slot.count === free.length ? `Everyone free can do ${windowText(slot)}` : `Most at once: ${slot.count} of ${free.length}, ${windowText(slot)}`;
+    return `<p class="overlap">★ <b>${esc(who)}.</b> Suggested start: ${esc(fmtTime(slot.start))}${len ? ` (${esc(durationText(len))})` : ''}</p>`;
+  }
+
+  function wireHours(d) {
+    $$('.seg button').forEach((b) => b.addEventListener('click', () => {
+      const some = b.dataset.mode === 'some';
+      if (some === hasHours(myDays()[d])) return;
+      saveHours(d, some ? 16 * 60 : null, some ? DAY_END : null);
+    }));
+    $$('.hours .chip').forEach((b) => b.addEventListener('click', () => saveHours(d, Number(b.dataset.from), Number(b.dataset.to))));
+    const from = $('#hfrom'), to = $('#hto');
+    if (!from) return;
+    const wrap = $('.hours-range');
+    const show = (moved) => {
+      let a = Number(from.value), b = Number(to.value);
+      // Keep at least half an hour between the two ends: push the other one along.
+      if (b - a < 30) {
+        if (moved === from) { a = Math.min(a, DAY_END - 30); b = a + 30; } else { b = Math.max(b, SLIDER_MIN + 30); a = b - 30; }
+        from.value = a; to.value = b;
+      }
+      wrap.style.setProperty('--from', (a - SLIDER_MIN) / (DAY_END - SLIDER_MIN));
+      wrap.style.setProperty('--to', (b - SLIDER_MIN) / (DAY_END - SLIDER_MIN));
+      // When both ends are near the right, the "from" handle must be on top to be grabbable.
+      from.style.zIndex = a > DAY_END - 120 ? 3 : 1;
+      $('#hlabel').textContent = `${fmtTime(a)} to ${fmtTime(b)}`;
+      $$('.hours .chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.from) === a && Number(c.dataset.to) === b));
+    };
+    for (const el of [from, to]) {
+      el.addEventListener('input', () => show(el));
+      el.addEventListener('change', () => saveHours(d, Number(from.value), Number(to.value)));
+    }
+    show(null);
   }
 
   function drawResponders() {
@@ -512,10 +639,11 @@ async function renderEvent(id) {
     const url = `/api/events/${id}/participants/${s.me.id}/days/${date}`;
     // Optimistic update so taps feel instant.
     const me = s.data.participants.find((p) => p.id === s.me.id);
-    if (me) on ? (me.days[date] = me.days[date] ?? note) : delete me.days[date];
+    if (me) on ? (me.days[date] = me.days[date] ?? { note, start: null, end: null }) : delete me.days[date];
     drawCalendar(); drawPanel(); drawWho();
     try {
-      s.data = { ...s.data, ...(await api(on ? 'PUT' : 'DELETE', url, on ? { note: me?.days[date] ?? note } : undefined, authHeaders())) };
+      const day = me?.days[date] ?? { note, start: null, end: null };
+      s.data = { ...s.data, ...(await api(on ? 'PUT' : 'DELETE', url, on ? day : undefined, authHeaders())) };
       drawAll();
     } catch (ex) {
       toast(ex.message, true);
@@ -528,18 +656,33 @@ async function renderEvent(id) {
     s.saveTimer = null;
     const me = s.data.participants.find((p) => p.id === s.me?.id);
     if (!me || !(date in me.days)) return;
+    me.days[date].note = note;
     try {
-      s.data = { ...s.data, ...(await api('PUT', `/api/events/${id}/participants/${s.me.id}/days/${date}`, { note }, authHeaders())) };
+      s.data = { ...s.data, ...(await api('PUT', `/api/events/${id}/participants/${s.me.id}/days/${date}`, me.days[date], authHeaders())) };
       if ($('#psaving')) $('#psaving').textContent = 'Saved';
-      drawCalendar();
+      drawCalendar(); drawBest();
     } catch (ex) { toast(ex.message, true); }
+  }
+
+  /** Save this day's hours (null, null = all day). Keeps any note being typed. */
+  async function saveHours(date, start, end) {
+    const me = s.data.participants.find((p) => p.id === s.me?.id);
+    if (!me || !(date in me.days)) return;
+    const typed = $('#pnote')?.value;
+    clearTimeout(s.saveTimer); s.saveTimer = null;
+    me.days[date] = { note: typed ?? me.days[date].note, start, end };
+    drawCalendar(); drawPanel();
+    try {
+      s.data = { ...s.data, ...(await api('PUT', `/api/events/${id}/participants/${s.me.id}/days/${date}`, me.days[date], authHeaders())) };
+      drawAll();
+    } catch (ex) { toast(ex.message, true); await refresh(); }
   }
 
   async function refresh() {
     try {
       const fresh = await api('GET', `/api/events/${id}`, undefined, adminHeaders(id));
       s.data = { ...s.data, ...fresh };
-      const typing = ['pnote', 'jname', 'jpick'].includes(document.activeElement?.id);
+      const typing = ['pnote', 'jname', 'jpick', 'hfrom', 'hto'].includes(document.activeElement?.id);
       drawBest(); drawCalendar(); drawResponders();
       if (!typing) { drawWho(); drawPanel(); }
     } catch { /* keep showing what we have */ }
@@ -598,17 +741,22 @@ async function renderAdmin(id) {
   const ranked = d.dates.filter((x) => counts[x] > 0).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
   const total = d.participants.length;
   const defaultDate = ev.finalDate || d.best.dates[0] || d.dates[0];
+  const suggestedTime = (x) => d.best.slots?.[x]?.start ?? null;
+  const defaultTime = ev.finalDate ? ev.finalTime : suggestedTime(defaultDate);
+  const timeOptions = (sel) => `<option value="">No set time</option>${[...Array(48)].map((_, i) => i * 30)
+    .map((m) => `<option value="${m}" ${m === sel ? 'selected' : ''}>${esc(fmtTime(m))}</option>`).join('')}`;
+  const withTime = (x) => (suggestedTime(x) != null ? ` at ${fmtTimeShort(suggestedTime(x))}` : '');
 
   let bestText;
   if (!d.best.dates.length) bestText = 'No days marked yet.';
-  else if (d.best.everyone) bestText = `<strong>${esc(fmtLong(d.best.dates[0]))}</strong> works for all ${total} people who've responded.`;
+  else if (d.best.everyone) bestText = `<strong>${esc(fmtLong(d.best.dates[0]) + withTime(d.best.dates[0]))}</strong> works for all ${total} people who've responded.`;
   else bestText = `No day works for everyone yet. Most people (${d.best.count} of ${total}) can make ${d.best.dates.map((x) => `<strong>${esc(fmtMed(x))}</strong>`).join(', ')}.`;
 
   app.innerHTML = `
     <section class="event-head">
       <p class="best-label">Organizer</p>
       <div class="row"><h1 style="flex:1;min-width:0">${esc(ev.title)}</h1><a class="btn secondary small" href="/e/${esc(id)}" data-link>Open calendar</a></div>
-      <p class="event-meta">${esc(rangeText(ev))} · ${plural(total, 'response')}</p>
+      <p class="event-meta">${esc(rangeText(ev))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''} · ${plural(total, 'response')}</p>
     </section>
     <div class="admin-grid">
       ${ev.finalDate ? `
@@ -632,12 +780,17 @@ async function renderAdmin(id) {
 
       <section class="card stack">
         <h2>${ev.finalDate ? 'Final date' : 'Lock in the date'}</h2>
-        ${ev.finalDate ? `<p>Set for <strong>${esc(fmtLong(ev.finalDate))}</strong>.</p>` : `<p class="small">${bestText}</p>`}
+        ${ev.finalDate ? `<p>Set for <strong>${esc(finalText(ev))}</strong>.</p>` : `<p class="small">${bestText}</p>`}
         <form id="final" class="stack">
-          <div class="field"><label for="fdate">Date</label>
-            <select id="fdate">${d.dates.map((x) => `<option value="${x}" ${x === defaultDate ? 'selected' : ''}>${esc(fmtMed(x))} · ${counts[x]} of ${total} free${d.best.dates.includes(x) ? ' ★' : ''}</option>`).join('')}</select></div>
-          <div class="field"><label for="fmsg">Details for everyone <span class="hint">time, place, what to bring</span></label>
-            <textarea id="fmsg" maxlength="4000" placeholder="Grandma's house, 2pm. Bring a side dish!">${esc(ev.finalMessage || '')}</textarea></div>
+          <div class="grid-2">
+            <div class="field" style="margin:0"><label for="fdate">Date</label>
+              <select id="fdate">${d.dates.map((x) => `<option value="${x}" ${x === defaultDate ? 'selected' : ''}>${esc(fmtMed(x))} · ${counts[x]} of ${total} free${d.best.dates.includes(x) ? ' ★' : ''}</option>`).join('')}</select></div>
+            <div class="field" style="margin:0"><label for="ftime">Start time</label>
+              <select id="ftime">${timeOptions(defaultTime)}</select></div>
+          </div>
+          <p class="faint small" id="fsuggest"></p>
+          <div class="field"><label for="fmsg">Details for everyone <span class="hint">place, what to bring</span></label>
+            <textarea id="fmsg" maxlength="4000" placeholder="Grandma's house. Bring a side dish!">${esc(ev.finalMessage || '')}</textarea></div>
           <p class="faint small">The date and details show at the top of the event page. Next you'll get a ready-made message to text everyone.</p>
           <div class="row"><button class="btn" id="fbtn">${ev.finalDate ? 'Update' : 'Lock it in'}</button>
             ${ev.finalDate ? '<button type="button" class="btn secondary" id="reopen">Reopen voting</button>' : ''}</div>
@@ -649,7 +802,8 @@ async function renderAdmin(id) {
         <div class="card-title"><h2>Most popular days</h2><span class="faint small">${plural(total, 'response')}</span></div>
         ${ranked.length ? `<div style="overflow-x:auto"><table class="table"><thead><tr><th>Day</th><th style="width:40%"></th><th class="num">Free</th><th>Notes</th></tr></thead><tbody>
           ${ranked.slice(0, 10).map((x) => {
-            const notes = d.participants.filter((p) => p.days[x]).map((p) => `${esc(p.name)}: “${esc(p.days[x])}”`);
+            const notes = d.participants.filter((p) => p.days[x] && (p.days[x].note || hasHours(p.days[x])))
+              .map((p) => `${esc(p.name)}: ${hasHours(p.days[x]) ? esc(hoursText(p.days[x])) : ''}${p.days[x].note ? ` “${esc(p.days[x].note)}”` : ''}`);
             return `<tr><td style="white-space:nowrap">${d.best.dates.includes(x) ? '★ ' : ''}${esc(fmtMed(x))}</td>
               <td><div class="bar"><span style="width:${(counts[x] / total) * 100}%"></span></div></td>
               <td class="num">${counts[x]} / ${total}</td><td class="small muted">${notes.join('<br>')}</td></tr>`;
@@ -674,6 +828,7 @@ async function renderAdmin(id) {
             <div class="field" style="margin:0"><label for="e-start">Earliest date</label><input type="date" id="e-start" value="${ev.startDate}" required></div>
             <div class="field" style="margin:0"><label for="e-end">Latest date</label><input type="date" id="e-end" value="${ev.endDate}" required></div>
           </div>
+          <div class="field"><label for="e-dur">About how long?</label><select id="e-dur">${durationOptions(ev.durationMin)}</select></div>
           <div class="field"><label for="e-desc">Details</label><textarea id="e-desc" maxlength="2000">${esc(ev.description)}</textarea></div>
           <p class="faint small">Shrinking the range hides answers for days outside it; widening it again brings them back.</p>
           <div class="row"><button class="btn secondary">Save changes</button></div>
@@ -698,19 +853,34 @@ async function renderAdmin(id) {
   $('#edit').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('PATCH', `/api/events/${id}`, { title: $('#e-title').value, description: $('#e-desc').value, startDate: $('#e-start').value, endDate: $('#e-end').value }, hdr);
+      await api('PATCH', `/api/events/${id}`, {
+        title: $('#e-title').value, description: $('#e-desc').value, startDate: $('#e-start').value, endDate: $('#e-end').value,
+        durationMin: $('#e-dur').value ? Number($('#e-dur').value) : null,
+      }, hdr);
       toast('Event updated');
       renderAdmin(id);
     } catch (ex) { $('#e-err').textContent = ex.message; }
   });
 
+  // Picking a date fills in the best start time for it.
+  const suggest = () => {
+    const x = $('#fdate').value, slot = d.best.slots?.[x];
+    $('#fsuggest').textContent = slot?.start != null
+      ? `${slot.count} of ${total} can make ${fmtTimeShort(slot.start)} – ${fmtTimeShort(slot.end)} that day, so ${fmtTime(slot.start)} is suggested.`
+      : '';
+  };
+  $('#fdate').addEventListener('change', () => { $('#ftime').value = suggestedTime($('#fdate').value) ?? ''; suggest(); });
+  suggest();
+
   $('#final').addEventListener('submit', async (e) => {
     e.preventDefault();
     const date = $('#fdate').value;
-    if (!ev.finalDate && !confirm(`Set ${fmtLong(date)} as the date?`)) return;
+    const time = $('#ftime').value === '' ? null : Number($('#ftime').value);
+    const when = `${fmtLong(date)}${time != null ? ` at ${fmtTime(time)}` : ''}`;
+    if (!ev.finalDate && !confirm(`Set ${when} as the date?`)) return;
     $('#fbtn').disabled = true;
     try {
-      await api('POST', `/api/events/${id}/finalize`, { date, message: $('#fmsg').value }, hdr);
+      await api('POST', `/api/events/${id}/finalize`, { date, time, message: $('#fmsg').value }, hdr);
       toast('Date saved. Now send the news!');
       await renderAdmin(id);
     } catch (ex) { $('#ferr').textContent = ex.message; $('#fbtn').disabled = false; }

@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Current schema (version 2). An event is shared by its link; the organizer
+// Current schema (version 3). An event is shared by its link; the organizer
 // holds a secret admin key. Nobody signs in.
 const SCHEMA = `
 CREATE TABLE events (
@@ -13,7 +13,9 @@ CREATE TABLE events (
   start_date      TEXT NOT NULL,              -- YYYY-MM-DD
   end_date        TEXT NOT NULL,              -- YYYY-MM-DD
   creator_name    TEXT NOT NULL,
+  duration_min    INTEGER,                    -- how long it runs, if the organizer said
   final_date      TEXT,                       -- set once the organizer locks it in
+  final_time      INTEGER,                    -- start time on final_date, minutes from midnight
   final_message   TEXT,
   finalized_at    TEXT,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
@@ -32,12 +34,14 @@ CREATE TABLE availability (
   participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
   date           TEXT NOT NULL,               -- YYYY-MM-DD
   note           TEXT NOT NULL DEFAULT '',
+  start_min      INTEGER,                     -- only some hours: from (minutes from midnight)...
+  end_min        INTEGER,                     -- ...to (1440 = late). Both NULL = all day.
   updated_at     TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (participant_id, date)
 );
 `;
 
-const VERSION = 2;
+const VERSION = 3;
 
 // Tables from earlier versions (email invites, circles, sign-in) that are no longer used.
 const RETIRED_TABLES = [
@@ -69,6 +73,20 @@ function simplify(db) {
   if (cols.includes('email')) db.exec('ALTER TABLE participants DROP COLUMN email');
 }
 
+/** Version 3: hours. Each day can have a time window; events get a length and a start time. */
+function addHours(db) {
+  db.exec(`
+    ALTER TABLE availability ADD COLUMN start_min INTEGER;
+    ALTER TABLE availability ADD COLUMN end_min INTEGER;
+    ALTER TABLE events ADD COLUMN duration_min INTEGER;
+    ALTER TABLE events ADD COLUMN final_time INTEGER;
+  `);
+}
+
+// Each step brings the database up to the version at its position + 1.
+// simplify handles both version 0 and version 1.
+const STEPS = [simplify, simplify, addHours];
+
 export function openDb(file = process.env.DATABASE_PATH || 'data/scheduler.db') {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -85,7 +103,8 @@ export function openDb(file = process.env.DATABASE_PATH || 'data/scheduler.db') 
     // Foreign keys must be off while a table is rebuilt.
     db.exec('PRAGMA foreign_keys = OFF');
     tx(db, () => {
-      simplify(db);
+      // Versions 0 and 1 both go straight to 2.
+      for (let v = version < 2 ? 1 : version; v < VERSION; v++) STEPS[v](db);
       const broken = db.prepare('PRAGMA foreign_key_check').all();
       if (broken.length) throw new Error(`Upgrade left ${broken.length} broken references`);
       db.exec(`PRAGMA user_version = ${VERSION}`);

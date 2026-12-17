@@ -51,7 +51,7 @@ const V1 = `
 
 function checkUpgraded(file) {
   const db = openDb(file);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
   assert.deepEqual(tables, ['availability', 'events', 'participants']);
   const ev = db.prepare('SELECT * FROM events').get();
@@ -60,6 +60,9 @@ function checkUpgraded(file) {
   assert.equal(ev.final_date, '2026-12-26');
   assert.equal('circle_id' in ev, false);
   assert.equal('creator_email' in ev, false);
+  assert.equal(ev.duration_min, null);
+  assert.equal(ev.final_time, null);
+  assert.equal(db.prepare('SELECT start_min FROM availability WHERE participant_id = 2').get().start_min, null, 'old answers mean all day');
   assert.deepEqual(db.prepare('SELECT name FROM participants ORDER BY id').all().map((r) => r.name), ['Chad', 'Sue']);
   assert.equal(db.prepare('SELECT note FROM availability WHERE participant_id = 2').get().note, 'after 4pm');
   assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
@@ -89,6 +92,31 @@ test('a new database starts at the current version and reopens cleanly', () => {
   const file = tmpFile();
   openDb(file).close();
   const db = openDb(file);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  db.close();
+});
+
+test('a version-2 database (the live server today) gains hours and keeps everything', () => {
+  const file = tmpFile();
+  const old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE events (id TEXT PRIMARY KEY, admin_key TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+      start_date TEXT NOT NULL, end_date TEXT NOT NULL, creator_name TEXT NOT NULL, final_date TEXT, final_message TEXT,
+      finalized_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+    CREATE TABLE participants (id INTEGER PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, token TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (event_id, name COLLATE NOCASE));
+    CREATE TABLE availability (participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+      date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (participant_id, date));
+    INSERT INTO events (id, admin_key, title, start_date, end_date, creator_name) VALUES ('e', 'k', 'T', '2026-12-01', '2026-12-05', 'C');
+    INSERT INTO participants (id, event_id, name, token) VALUES (1, 'e', 'Ann', 't');
+    INSERT INTO availability (participant_id, date, note) VALUES (1, '2026-12-02', 'after 4');
+    PRAGMA user_version = 2;`);
+  old.close();
+  const db = openDb(file);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  const a = db.prepare('SELECT * FROM availability').get();
+  assert.equal(a.note, 'after 4');
+  assert.equal(a.start_min, null);
+  assert.equal(db.prepare('SELECT duration_min FROM events').get().duration_min, null);
   db.close();
 });

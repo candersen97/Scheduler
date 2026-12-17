@@ -78,7 +78,7 @@ test('guests join by name, mark days with notes, and the best date is computed',
   const s = (await call('GET', `/api/events/${ev.id}`)).body;
   assert.deepEqual(s.best.dates, ['2026-12-26']);
   assert.equal(s.best.everyone, true);
-  assert.equal(s.participants.find((p) => p.id === sue.id).days['2026-12-26'], 'after 4pm');
+  assert.deepEqual(s.participants.find((p) => p.id === sue.id).days['2026-12-26'], { note: 'after 4pm', start: null, end: null });
 
   // You can't change someone else's days, or mark days outside the range.
   assert.equal((await call('PUT', `/api/events/${ev.id}/participants/${sue.id}/days/2026-12-24`, {}, as(bob))).status, 403);
@@ -86,6 +86,32 @@ test('guests join by name, mark days with notes, and the best date is computed',
 
   const after = await call('DELETE', `/api/events/${ev.id}/participants/${bob.id}/days/2026-12-24`, undefined, as(bob));
   assert.equal(after.body.participants.find((p) => p.id === bob.id).days['2026-12-24'], undefined);
+});
+
+test('hours on a day, the event length, and the suggested start time', async () => {
+  const ev = await newEvent({ durationMin: 180 });
+  const sue = (await call('POST', `/api/events/${ev.id}/join`, { name: 'Sue' })).body.participant;
+  const day = (p, d, body) => call('PUT', `/api/events/${ev.id}/participants/${p.id}/days/${d}`, body, as(p));
+
+  assert.equal((await day(sue, '2026-12-26', { start: 1080, end: 960 })).status, 400, 'end before start');
+  assert.equal((await day(sue, '2026-12-26', { start: 965, end: 1440 })).status, 400, 'not on the half hour');
+  assert.equal((await day(sue, '2026-12-26', { start: 960 })).status, 400, 'needs both ends');
+
+  await day(ev.participant, '2026-12-26', {});
+  const r = await day(sue, '2026-12-26', { start: 960, end: 1440, note: 'after work' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.participants.find((p) => p.id === sue.id).days['2026-12-26'], { note: 'after work', start: 960, end: 1440 });
+  assert.equal(r.body.event.durationMin, 180);
+  assert.deepEqual(r.body.best.dates, ['2026-12-26']);
+  assert.deepEqual(r.body.best.slots['2026-12-26'], { count: 2, start: 960, end: 1440 });
+
+  // Choosing the whole day is stored as "all day".
+  const whole = await day(sue, '2026-12-26', { start: 0, end: 1440 });
+  assert.deepEqual(whole.body.participants.find((p) => p.id === sue.id).days['2026-12-26'], { note: '', start: null, end: null });
+
+  // The organizer can change or clear the length.
+  assert.equal((await call('PATCH', `/api/events/${ev.id}`, { durationMin: 45 }, admin(ev))).status, 400);
+  assert.equal((await call('PATCH', `/api/events/${ev.id}`, { durationMin: null }, admin(ev))).body.event.durationMin, null);
 });
 
 test('organizer tools need the organizer key', async () => {
@@ -109,8 +135,10 @@ test('organizer tools need the organizer key', async () => {
 test('locking in a date, reopening, and deleting', async () => {
   const ev = await newEvent();
   assert.equal((await call('POST', `/api/events/${ev.id}/finalize`, { date: '2027-01-01' }, admin(ev))).status, 400);
-  const done = await call('POST', `/api/events/${ev.id}/finalize`, { date: '2026-12-26', message: 'Bring a dish' }, admin(ev));
+  assert.equal((await call('POST', `/api/events/${ev.id}/finalize`, { date: '2026-12-26', time: 1000 }, admin(ev))).status, 400);
+  const done = await call('POST', `/api/events/${ev.id}/finalize`, { date: '2026-12-26', time: 16 * 60, message: 'Bring a dish' }, admin(ev));
   assert.equal(done.body.event.finalDate, '2026-12-26');
+  assert.equal(done.body.event.finalTime, 960);
   assert.equal(done.body.event.finalMessage, 'Bring a dish');
 
   // The range can't move away from the locked-in date.
@@ -118,6 +146,7 @@ test('locking in a date, reopening, and deleting', async () => {
 
   const open = await call('POST', `/api/events/${ev.id}/reopen`, undefined, admin(ev));
   assert.equal(open.body.event.finalDate, null);
+  assert.equal(open.body.event.finalTime, null);
 
   assert.equal((await call('DELETE', `/api/events/${ev.id}`, undefined, admin(ev))).status, 200);
   assert.equal((await call('GET', `/api/events/${ev.id}`)).status, 404);
