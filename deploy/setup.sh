@@ -74,7 +74,7 @@ say "Downloading Gather ($BRANCH)"
 id gather >/dev/null 2>&1 || useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin gather
 mkdir -p "$DATA_DIR"
 if [[ -d $APP_DIR/.git ]]; then
-  git -C "$APP_DIR" fetch -q origin "$BRANCH" && git -C "$APP_DIR" checkout -q -B "$BRANCH" FETCH_HEAD
+  git -c safe.directory="$APP_DIR" -C "$APP_DIR" fetch -q origin "$BRANCH" && git -c safe.directory="$APP_DIR" -C "$APP_DIR" checkout -q -B "$BRANCH" FETCH_HEAD
 else
   git clone -q --branch "$BRANCH" "$REPO_URL" "$APP_DIR"
 fi
