@@ -75,7 +75,7 @@ Gmail allows about 500 emails a day, which is plenty.
 3. It asks five questions:
    - **Web address:** `andersen-family.duckdns.org` (your name from Step 4, without `https://`)
    - **Gmail address:** the Gmail account from Step 5
-   - **Gmail app password:** paste the 16 letters. Nothing shows as you paste, which is normal.
+   - **Gmail app password:** paste the 16 letters (spaces are fine). It's checked to be 16 letters, and the screen is cleared afterwards.
    - **Name shown on emails:** e.g. `Andersen Family Calendar`
    - **Organizer passcode:** a word you'll need to create events. Recommended, because without one anyone who finds the site could see your saved email list. Guests following an invite link never need it.
 4. Wait 2–4 minutes. It finishes with **Done! Open https://andersen-family.duckdns.org**.
@@ -90,7 +90,7 @@ Create a test event, invite **yourself** by email, and check that the invite arr
 
 ## Later on
 
-**Getting app updates.** When the app has been improved, click **SSH** on the server and run:
+**Getting app updates.** When the app has been improved, click **SSH** on the server and run the command below. It ends with "Updated to …" followed by the name of the newest change.
 
 ```bash
 sudo bash /opt/gather/deploy/update.sh
