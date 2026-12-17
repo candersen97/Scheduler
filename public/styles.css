@@ -1,26 +1,29 @@
 :root {
-  /* Terracotta theme */
-  --bg: #faf4ee;
+  /* Sage & weathered wood theme, from the "gather" sign */
+  --bg: #f6f3ee;
   --surface: #ffffff;
-  --surface-2: #fdf8f3;
-  --line: #eddcce;
-  --line-strong: #dcc4b1;
-  --text: #2d211b;
-  --muted: #6d5a4f;
-  --faint: #9a877b;
-  --brand: #c2410c;
-  --brand-ink: #9a3412;
-  --brand-soft: #fdece3;
-  --brand-line: #f5c6ae;
-  --heat: 194, 65, 12;         /* rgb of brand, used with alpha for the heat map */
-  --gold: #0f766e;             /* accent for the "best day"; teal so it stands apart from the brand */
-  --gold-soft: #e2f3f1;
-  --gold-line: #a7d9d3;
-  --gold-ink: #0b5650;
-  --hover: #f6ece3;
-  --out: #cfc0b4;
-  --mine: #2563eb;             /* "works for you": blue, so it never blends into everyone else's terracotta */
-  --selected: #2b1d16;         /* outline around the day you're looking at */
+  --surface-2: #faf8f4;
+  --line: #e6dfd5;
+  --line-strong: #d3c9bb;
+  --text: #2b2724;
+  --muted: #625a52;
+  --faint: #958b80;
+  --sign: #a3cac0;             /* the sign's lettering: the wordmark color */
+  --wood: #59544d;             /* weathered barn wood behind the sign */
+  --board: #e0823f;            /* the orange board under the sign */
+  --brand: #3e7b71;            /* deeper sage, dark enough for white text on buttons */
+  --brand-ink: #2c5d55;
+  --brand-soft: #e8f2ef;
+  --brand-line: #b9d6cf;
+  --heat: 196, 84, 30;         /* warm orange, used with alpha for the "how many are free" heat map */
+  --gold: #2f7a70;             /* accent for the "best day" */
+  --gold-soft: #e3f1ed;
+  --gold-line: #a9d0c7;
+  --gold-ink: #22594f;
+  --hover: #f1ece5;
+  --out: #cbc2b7;
+  --mine: #2563eb;             /* "works for you": blue, so it never blends into everyone else's orange */
+  --selected: #2b2724;         /* outline around the day you're looking at */
   --danger: #b3261e;
   --radius: 14px;
   --shadow: 0 1px 2px rgba(45, 33, 27, .05), 0 6px 24px rgba(45, 33, 27, .06);
@@ -55,16 +58,32 @@ p { margin: 0; }
 .hidden { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- top bar ---------- */
+/* ---------- top bar: the wood sign ---------- */
+@font-face {
+  font-family: "Gather Script";  /* Sacramento (SIL Open Font License), only the letters of "gather" */
+  src: url("/fonts/sacramento-gather.woff2") format("woff2");
+  font-display: block;
+}
+.topbar-band {
+  background-color: var(--wood);
+  background-image: repeating-linear-gradient(180deg, rgba(255,255,255,.035) 0 21px, rgba(0,0,0,.10) 21px 22px);
+  border-bottom: 5px solid var(--board);
+  margin-bottom: 18px;
+}
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top));
+  padding: 8px 16px 6px; padding-top: max(8px, env(safe-area-inset-top));
   max-width: 1120px; margin: 0 auto;
 }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.1rem; color: var(--brand); text-decoration: none; }
-.brand svg { width: 28px; height: 28px; }
-.topbar-link { font-weight: 600; text-decoration: none; font-size: .95rem; color: var(--brand); }
+.brand {
+  font-family: "Gather Script", cursive; font-size: 2.8rem; line-height: 1.15; font-weight: 400;
+  color: var(--sign); -webkit-text-stroke: .035em var(--sign); text-decoration: none; letter-spacing: .01em;
+}
+.topbar-link { font-weight: 600; text-decoration: none; font-size: .95rem; color: #e4f0ec; }
+.topbar-link:hover { color: #fff; }
 .topbar-right { display: flex; align-items: center; gap: 16px; }
+.brand:hover { color: #b9d9d1; -webkit-text-stroke-color: #b9d9d1; }
+@media (min-width: 700px) { .brand { font-size: 3.2rem; } }
 .topbar-right a { max-width: 45vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main { max-width: 1120px; margin: 0 auto; padding: 4px 16px 120px; }
@@ -118,7 +137,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .notice { padding: 12px 14px; border-radius: 10px; background: #fff6e0; border: 1px solid #f0d9a0; color: #6b4a07; font-size: .9rem; }
 
 /* ---------- home ---------- */
-.hero { padding: 28px 0 22px; }
+.hero { padding: 8px 0 22px; }
 .hero h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); max-width: 18ch; }
 .hero p { margin-top: 10px; color: var(--muted); max-width: 52ch; font-size: 1.05rem; }
 .my-events a { display: flex; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); text-decoration: none; color: var(--text); }
