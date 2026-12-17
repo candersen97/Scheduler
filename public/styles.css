@@ -98,7 +98,15 @@ input[type=text], input[type=email], input[type=date], input[type=password], inp
 textarea { resize: vertical; min-height: 84px; }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(var(--heat), .15); }
 .field + .field { margin-top: 14px; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.grid-2 > * { min-width: 0; }
+/* iPhone Safari gives date boxes a built-in minimum width that spills past their column,
+   centers the date, and shrinks an empty box. Undo all three. */
+input[type=date] {
+  display: block; min-width: 0; max-width: 100%; min-height: 48px;
+  -webkit-appearance: none; appearance: none; text-align: left;
+}
+input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 @media (max-width: 480px) { .grid-2.collapse { grid-template-columns: 1fr; } }
 
 .btn {
