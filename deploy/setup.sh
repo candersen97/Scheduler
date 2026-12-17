@@ -104,6 +104,7 @@ UNIT
 cat > /etc/cron.daily/gather-backup <<'CRON'
 #!/bin/sh
 mkdir -p /var/lib/gather/backups
+chown gather:gather /var/lib/gather/backups  # the backup runs as the gather user
 cd /opt/gather && runuser -u gather -- /usr/local/bin/node --disable-warning=ExperimentalWarning -e "
 const { DatabaseSync, backup } = require('node:sqlite');
 backup(new DatabaseSync('/var/lib/gather/scheduler.db'), '/var/lib/gather/backups/scheduler-' + new Date().toISOString().slice(0,10) + '.db');"

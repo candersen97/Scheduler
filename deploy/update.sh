@@ -8,6 +8,7 @@ BRANCH="${GATHER_BRANCH:-$($G rev-parse --abbrev-ref HEAD)}"
 # Safety copy of the data before anything changes.
 if [[ -f /var/lib/gather/scheduler.db ]]; then
   mkdir -p /var/lib/gather/backups
+  chown gather:gather /var/lib/gather/backups  # the backup runs as the gather user
   SNAP="/var/lib/gather/backups/before-update-$(date +%Y%m%d-%H%M%S).db"
   (cd /opt/gather && runuser -u gather -- /usr/local/bin/node --disable-warning=ExperimentalWarning -e "
     const { DatabaseSync, backup } = require('node:sqlite');
