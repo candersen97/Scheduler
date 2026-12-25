@@ -545,7 +545,7 @@ function renderCreated(res, made) {
 async function renderEvent(id) {
   loading();
 
-  const s = { id, data: null, me: store.get('me.' + id), selected: null, saveTimer: null };
+  const s = { id, data: null, me: store.get('me.' + id), selected: null, saveTimer: null, saving: null, done: new URLSearchParams(location.search).has('done') };
   try {
     s.data = await api('GET', `/api/events/${id}`, undefined, adminHeaders(id));
   } catch (ex) { return eventMissing(id, ex); }
@@ -565,7 +565,9 @@ async function renderEvent(id) {
       <p class="event-meta">${ev.hostId != null ? 'Hosted' : 'Organized'} by ${esc(ev.creatorName)} · <span id="nchoices"></span>${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''}</p>
       ${ev.description ? `<p class="event-desc">${esc(ev.description)}</p>` : ''}
     </section>
+    <div class="card done-card hidden" id="done-top"></div>
     <div id="best"></div>
+    <div class="card done-card hidden" id="done-next"></div>
     <div class="event-layout">
       <div>
         <div id="who"></div>
@@ -581,7 +583,8 @@ async function renderEvent(id) {
         <div class="card" id="responders"></div>
       </div>
       <div class="panel-col"><div class="card day-panel" id="panel"></div></div>
-    </div>`;
+    </div>
+    <div class="done-bar hidden" id="donebar"><div><span id="donecount"></span><button type="button" class="btn" id="donebtn"></button></div></div>`;
 
   const total = () => s.data.participants.length;
   /** The host's own days are the event's choices; they can add more on the calendar. */
@@ -631,7 +634,7 @@ async function renderEvent(id) {
         <div class="best-dates ${multi ? 'multi' : ''}">${best.dates.map((d) => `<button class="best-date" data-date="${d}">${esc(dateWithTime(d, !multi))}</button>`).join('')}</div>
         <p class="muted small">No day works for everyone yet. ${best.count} of ${best.total} people can make ${multi ? 'each of these' : 'it'}${!multi && one?.start != null ? `, ${esc(windowText(one))}` : ''}.</p></div>`;
     }
-    $$('.best-date', el).forEach((b) => b.addEventListener('click', () => { select(b.dataset.date); $(`.day[data-date="${b.dataset.date}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }));
+    $$('.best-date', el).forEach((b) => b.addEventListener('click', () => { if (s.done) backToCalendar(); select(b.dataset.date); $(`.day[data-date="${b.dataset.date}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }));
   }
 
   function drawWho() {
@@ -690,7 +693,7 @@ async function renderEvent(id) {
         store.set('me.' + id, participant);
         store.set('name', participant.name);
         await refresh();
-        toast(`Hi ${participant.name}! Now tap the days that work.`);
+        toast(`Hi ${participant.name}! Tap the days that work.`);
       } catch (ex) { $('#jerr').textContent = ex.message; }
     });
   }
@@ -829,7 +832,83 @@ async function renderEvent(id) {
       <p class="faint small" style="margin-top:12px">Missing someone? Tap <b>Share</b> to send them the link.</p>`;
   }
 
-  function drawAll() { drawBest(); drawWho(); drawCalendar(); drawPanel(); drawResponders(); }
+  // ---------- "I'm done": a bar while picking, then a summary ----------
+  /** Guests finish with a summary. The host set the days, and a locked-in date needs no more answers. */
+  const canFinish = () => s.me != null && !iAmHost() && !s.data.event.finalDate;
+
+  function drawDone() {
+    if (!canFinish()) s.done = false;
+    const showBar = canFinish() && !s.done;
+    document.body.classList.toggle('has-done-bar', showBar);
+    $('#donebar').classList.toggle('hidden', !showBar);
+    $('.event-layout').classList.toggle('hidden', s.done);
+    $('#done-top').classList.toggle('hidden', !s.done);
+    $('#done-next').classList.toggle('hidden', !s.done);
+
+    const mine = myDays();
+    const days = Object.keys(mine).sort();
+    if (showBar) {
+      $('#donecount').textContent = days.length ? `${plural(days.length, 'day')} picked` : 'Tap the days that work for you';
+      const btn = $('#donebtn');
+      btn.textContent = days.length ? "I'm done" : 'None work for me';
+      btn.classList.toggle('secondary', !days.length);
+      return;
+    }
+    if (!s.done) return;
+
+    const { event: e, best, participants } = s.data;
+    const lead = `${e.hostId != null ? 'the host' : 'the organizer'}, ${e.creatorName},`;
+    $('#done-top').innerHTML = `
+      <h2>Thanks, ${esc(s.me.name)}! Your answer is saved.</h2>
+      ${days.length ? `<p class="muted small" style="margin:4px 0 10px">You can make ${plural(days.length, 'day')}:</p>
+        <ul class="done-days">${days.map((d) => `<li><span>${esc(fmtMed(d))}</span><span class="muted">${esc(hoursText(mine[d]))}</span>
+          ${mine[d].note ? `<span class="note">“${esc(mine[d].note)}”</span>` : ''}</li>`).join('')}</ul>`
+        : '<p class="muted" style="margin:4px 0 0">You said none of these days work for you.</p>'}
+      <button type="button" class="btn secondary small" id="done-edit" style="margin-top:12px">Change my answer</button>
+      <h2 style="margin-top:22px">Where things stand</h2>
+      <p class="muted small" style="margin-top:4px">${plural(participants.length, 'person has', 'people have')} answered so far: ${esc(participants.map((p) => (p.id === s.me.id ? 'you' : p.name + (p.id === e.hostId ? ' (host)' : ''))).join(', '))}.</p>`;
+
+    // Does the best day so far work for me? With a suggested time, my hours have to cover it too.
+    const works = best.dates.filter((d) => {
+      const slot = slotOn(d);
+      return d in mine && (!hasHours(mine[d]) || slot?.start == null || (mine[d].start <= slot.start && mine[d].end >= slot.end));
+    });
+    const fit = !best.dates.length || best.everyone ? ''
+      : best.dates.length === 1 ? (works.length ? 'The best day so far works for you.' : "The best day so far isn't one you can make.")
+        : works.length ? `You can make ${works.length} of these ${best.dates.length} days.` : "None of these days are ones you can make.";
+    $('#done-next').innerHTML = `
+      ${fit ? `<p style="margin-bottom:12px"><strong>${esc(fit)}</strong></p>` : ''}
+      <h2>What happens next</h2>
+      <p class="muted" style="margin-top:4px">The best day can change as more people answer. When ${esc(lead)} locks in the date, it will show on this page, so come back to this same link to check.</p>
+      <div class="row" style="margin-top:14px"><button type="button" class="btn secondary" id="done-cal">See the full calendar</button></div>`;
+    $('#done-edit').addEventListener('click', backToCalendar);
+    $('#done-cal').addEventListener('click', backToCalendar);
+  }
+
+  async function finish() {
+    const btn = $('#donebtn');
+    btn.disabled = true;
+    try {
+      // Let anything still being saved land, then show what the server really has.
+      if (s.saveTimer) { clearTimeout(s.saveTimer); saveNote(s.selected, $('#pnote').value); }
+      await s.saving;
+      s.data = { ...s.data, ...(await api('GET', `/api/events/${id}`, undefined, adminHeaders(id))) };
+      s.done = canFinish();
+      s.selected = null;
+      if (s.done) history.pushState({}, '', `/e/${id}?done`);
+      drawAll();
+      window.scrollTo(0, 0);
+    } catch (ex) { toast(ex.message, true); } finally { btn.disabled = false; }
+  }
+
+  function backToCalendar() {
+    s.done = false;
+    history.pushState({}, '', `/e/${id}`);
+    drawAll();
+    window.scrollTo(0, 0);
+  }
+
+  function drawAll() { drawBest(); drawWho(); drawCalendar(); drawPanel(); drawResponders(); drawDone(); }
 
   function select(date) {
     s.selected = date;
@@ -839,6 +918,12 @@ async function renderEvent(id) {
   }
 
   const authHeaders = () => ({ 'X-Participant-Token': s.me.token });
+  /** Save one of my days, keeping track of it so "I'm done" can wait for it. */
+  function send(method, url, body) {
+    const req = api(method, url, body, authHeaders());
+    s.saving = Promise.allSettled([s.saving, req]);
+    return req;
+  }
   async function setDay(date, on, note = '') {
     if (!on && iAmHost()) {
       const others = freeOn(date).filter((p) => p.id !== s.me.id).length;
@@ -848,10 +933,10 @@ async function renderEvent(id) {
     // Optimistic update so taps feel instant.
     const me = s.data.participants.find((p) => p.id === s.me.id);
     if (me) on ? (me.days[date] = me.days[date] ?? { note, start: null, end: null }) : delete me.days[date];
-    drawCalendar(); drawPanel(); drawWho();
+    drawCalendar(); drawPanel(); drawWho(); drawDone();
     try {
       const day = me?.days[date] ?? { note, start: null, end: null };
-      s.data = { ...s.data, ...(await api(on ? 'PUT' : 'DELETE', url, on ? day : undefined, authHeaders())) };
+      s.data = { ...s.data, ...(await send(on ? 'PUT' : 'DELETE', url, on ? day : undefined)) };
       drawAll();
     } catch (ex) {
       toast(ex.message, true);
@@ -866,7 +951,7 @@ async function renderEvent(id) {
     if (!me || !(date in me.days)) return;
     me.days[date].note = note;
     try {
-      s.data = { ...s.data, ...(await api('PUT', `/api/events/${id}/participants/${s.me.id}/days/${date}`, me.days[date], authHeaders())) };
+      s.data = { ...s.data, ...(await send('PUT', `/api/events/${id}/participants/${s.me.id}/days/${date}`, me.days[date])) };
       if ($('#psaving')) $('#psaving').textContent = 'Saved';
       drawCalendar(); drawBest();
     } catch (ex) { toast(ex.message, true); }
@@ -881,7 +966,7 @@ async function renderEvent(id) {
     me.days[date] = { note: typed ?? me.days[date].note, start, end };
     drawCalendar(); drawPanel();
     try {
-      s.data = { ...s.data, ...(await api('PUT', `/api/events/${id}/participants/${s.me.id}/days/${date}`, me.days[date], authHeaders())) };
+      s.data = { ...s.data, ...(await send('PUT', `/api/events/${id}/participants/${s.me.id}/days/${date}`, me.days[date])) };
       drawAll();
     } catch (ex) { toast(ex.message, true); await refresh(); }
   }
@@ -891,7 +976,7 @@ async function renderEvent(id) {
       const fresh = await api('GET', `/api/events/${id}`, undefined, adminHeaders(id));
       s.data = { ...s.data, ...fresh };
       const typing = ['pnote', 'jname', 'jpick', 'hfrom', 'hto'].includes(document.activeElement?.id);
-      drawBest(); drawCalendar(); drawResponders();
+      drawBest(); drawCalendar(); drawResponders(); drawDone();
       if (!typing) { drawWho(); drawPanel(); }
     } catch { /* keep showing what we have */ }
   }
@@ -912,6 +997,7 @@ async function renderEvent(id) {
     else if (s.selected === d) setDay(d, false);            // tap my selected day again: undo
     else select(d);                                         // tap another of my days: view / add a note
   });
+  $('#donebtn').addEventListener('click', finish);
   document.addEventListener('keydown', onKey);
   function onKey(e) { if (e.key === 'Escape' && s.selected) select(null); }
 
@@ -921,7 +1007,7 @@ async function renderEvent(id) {
   const poll = setInterval(() => { if (!document.hidden) refresh(); }, 15000);
   const onVis = () => { if (!document.hidden) refresh(); };
   document.addEventListener('visibilitychange', onVis);
-  cleanup = () => { document.body.classList.remove('sheet-open'); clearInterval(poll); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('keydown', onKey); };
+  cleanup = () => { document.body.classList.remove('sheet-open', 'has-done-bar'); clearInterval(poll); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('keydown', onKey); };
 }
 
 // =====================================================================
