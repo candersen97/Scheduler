@@ -1,8 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { datesInRange } from './scheduling.js';
 
-// Current schema (version 3). An event is shared by its link; the organizer
+// Current schema (version 4). An event is shared by its link; the organizer
 // holds a secret admin key. Nobody signs in.
 const SCHEMA = `
 CREATE TABLE events (
@@ -10,8 +11,10 @@ CREATE TABLE events (
   admin_key       TEXT NOT NULL,              -- secret for the organizer link
   title           TEXT NOT NULL,
   description     TEXT NOT NULL DEFAULT '',
-  start_date      TEXT NOT NULL,              -- YYYY-MM-DD
-  end_date        TEXT NOT NULL,              -- YYYY-MM-DD
+  start_date      TEXT NOT NULL,              -- first possible day, YYYY-MM-DD
+  end_date        TEXT NOT NULL,              -- last possible day
+  day_list        TEXT,                       -- JSON list of the possible days (when there's no host)
+  host_id         INTEGER,                    -- participant who hosts: their days are the possible days
   creator_name    TEXT NOT NULL,
   duration_min    INTEGER,                    -- how long it runs, if the organizer said
   final_date      TEXT,                       -- set once the organizer locks it in
@@ -41,7 +44,7 @@ CREATE TABLE availability (
 );
 `;
 
-const VERSION = 3;
+const VERSION = 4;
 
 // Tables from earlier versions (email invites, circles, sign-in) that are no longer used.
 const RETIRED_TABLES = [
@@ -83,9 +86,21 @@ function addHours(db) {
   `);
 }
 
+/**
+ * Version 4: an event offers a list of possible days instead of a range, either the
+ * host's own days or a list the organizer picked. Existing events keep every day of their range.
+ */
+function addDayList(db) {
+  db.exec('ALTER TABLE events ADD COLUMN day_list TEXT; ALTER TABLE events ADD COLUMN host_id INTEGER;');
+  const set = db.prepare('UPDATE events SET day_list = ? WHERE id = ?');
+  for (const e of db.prepare('SELECT id, start_date, end_date FROM events').all()) {
+    set.run(JSON.stringify(datesInRange(e.start_date, e.end_date)), e.id);
+  }
+}
+
 // Each step brings the database up to the version at its position + 1.
 // simplify handles both version 0 and version 1.
-const STEPS = [simplify, simplify, addHours];
+const STEPS = [simplify, simplify, addHours, addDayList];
 
 export function openDb(file = process.env.DATABASE_PATH || 'data/scheduler.db') {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });

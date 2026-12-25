@@ -51,7 +51,7 @@ const V1 = `
 
 function checkUpgraded(file) {
   const db = openDb(file);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
   assert.deepEqual(tables, ['availability', 'events', 'participants']);
   const ev = db.prepare('SELECT * FROM events').get();
@@ -62,6 +62,8 @@ function checkUpgraded(file) {
   assert.equal('creator_email' in ev, false);
   assert.equal(ev.duration_min, null);
   assert.equal(ev.final_time, null);
+  assert.equal(ev.host_id, null);
+  assert.equal(JSON.parse(ev.day_list).length, 9, 'every day of the old range stays a choice');
   assert.equal(db.prepare('SELECT start_min FROM availability WHERE participant_id = 2').get().start_min, null, 'old answers mean all day');
   assert.deepEqual(db.prepare('SELECT name FROM participants ORDER BY id').all().map((r) => r.name), ['Chad', 'Sue']);
   assert.equal(db.prepare('SELECT note FROM availability WHERE participant_id = 2').get().note, 'after 4pm');
@@ -92,11 +94,11 @@ test('a new database starts at the current version and reopens cleanly', () => {
   const file = tmpFile();
   openDb(file).close();
   const db = openDb(file);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
   db.close();
 });
 
-test('a version-2 database (the live server today) gains hours and keeps everything', () => {
+test('a version-2 database (the live server today) gains hours and a list of days, and keeps everything', () => {
   const file = tmpFile();
   const old = new DatabaseSync(file);
   old.exec(`
@@ -113,10 +115,12 @@ test('a version-2 database (the live server today) gains hours and keeps everyth
     PRAGMA user_version = 2;`);
   old.close();
   const db = openDb(file);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
   const a = db.prepare('SELECT * FROM availability').get();
   assert.equal(a.note, 'after 4');
   assert.equal(a.start_min, null);
   assert.equal(db.prepare('SELECT duration_min FROM events').get().duration_min, null);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT day_list FROM events').get().day_list),
+    ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
   db.close();
 });

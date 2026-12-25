@@ -23,9 +23,12 @@ async function call(method, path, body, headers = {}) {
 const admin = (ev) => ({ 'X-Admin-Key': ev.adminKey });
 const as = (p) => ({ 'X-Participant-Token': p.token });
 
+// The host, Chad, is free all day from Dec 20 to Dec 28: those are the days guests can pick.
+const RANGE = ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28'];
 async function newEvent(extra = {}) {
   const r = await call('POST', '/api/events', {
-    title: 'Christmas', description: 'Potluck', startDate: '2026-12-20', endDate: '2026-12-28', creatorName: 'Chad', ...extra,
+    title: 'Christmas', description: 'Potluck', creatorName: 'Chad', isHost: true,
+    days: Object.fromEntries(RANGE.map((d) => [d, {}])), ...extra,
   });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return r.body;
@@ -49,17 +52,100 @@ test('anyone can create an event and gets a share link and a private organizer l
   assert.equal(mine.body.adminUrl, ev.adminUrl);
 });
 
-test('creating checks the name, title and dates', async () => {
+test('creating checks the name, title and days', async () => {
   const bad = async (body, msg) => {
-    const r = await call('POST', '/api/events', { title: 'T', startDate: '2026-01-01', endDate: '2026-01-02', creatorName: 'C', ...body });
-    assert.equal(r.status, 400);
+    const r = await call('POST', '/api/events', { title: 'T', dates: ['2026-01-01'], creatorName: 'C', ...body });
+    assert.equal(r.status, 400, JSON.stringify(body));
     assert.match(r.body.error, msg);
   };
   await bad({ title: ' ' }, /name/);
   await bad({ creatorName: '' }, /your name/);
-  await bad({ endDate: '2025-12-31' }, /on or after/);
-  await bad({ endDate: '2027-06-01' }, /under a year/);
-  await bad({ startDate: 'soon' }, /start and end/);
+  await bad({ dates: [] }, /at least one/);
+  await bad({ dates: undefined }, /at least one/);
+  await bad({ dates: ['2026-01-01', '2027-06-01'] }, /within a year/);
+  await bad({ dates: ['soon'] }, /doesn't look right/);
+  await bad({ isHost: true, days: {} }, /at least one/);
+  await bad({ isHost: true, days: { '2026-01-01': { start: 900, end: 600 } } }, /start time/);
+});
+
+test('someone organizing for others picks the possible days; guests can only pick those', async () => {
+  const r = await call('POST', '/api/events', { title: 'Reunion', creatorName: 'Pat', dates: ['2026-07-04', '2026-06-27', '2026-07-04'] });
+  assert.equal(r.status, 201);
+  const ev = r.body;
+  assert.equal(ev.participant, null, "the organizer isn't one of the guests");
+  let s = (await call('GET', `/api/events/${ev.id}`)).body;
+  assert.deepEqual(s.dates, ['2026-06-27', '2026-07-04']);
+  assert.deepEqual(s.participants, []);
+  assert.equal(s.event.hostId, null);
+  assert.equal(s.event.startDate, '2026-06-27');
+  assert.equal(s.event.endDate, '2026-07-04');
+
+  const ann = (await call('POST', `/api/events/${ev.id}/join`, { name: 'Ann' })).body.participant;
+  const day = (d) => call('PUT', `/api/events/${ev.id}/participants/${ann.id}/days/${d}`, {}, as(ann));
+  assert.equal((await day('2026-06-28')).status, 400, 'a day in between is not a choice');
+  assert.equal((await day('2026-07-04')).status, 200);
+
+  // The organizer can change the days.
+  s = (await call('PATCH', `/api/events/${ev.id}`, { dates: ['2026-07-04', '2026-07-11'] }, admin(ev))).body;
+  assert.deepEqual(s.dates, ['2026-07-04', '2026-07-11']);
+  assert.equal(s.event.endDate, '2026-07-11');
+  assert.equal((await call('POST', `/api/events/${ev.id}/finalize`, { date: '2026-06-27' }, admin(ev))).status, 400);
+});
+
+test("a host's days are the choices, and follow the host's own calendar", async () => {
+  const r = await call('POST', '/api/events', {
+    title: 'BBQ', creatorName: 'Chad', isHost: true, durationMin: 180,
+    days: { '2026-08-08': { start: 960, end: 1440 }, '2026-08-01': {} },
+  });
+  assert.equal(r.status, 201);
+  const ev = r.body, host = ev.participant;
+  assert.equal(host.name, 'Chad');
+  const get = async () => (await call('GET', `/api/events/${ev.id}`)).body;
+  let s = await get();
+  assert.deepEqual(s.dates, ['2026-08-01', '2026-08-08']);
+  assert.equal(s.event.hostId, host.id);
+  assert.deepEqual(s.participants[0].days['2026-08-08'], { note: '', start: 960, end: 1440 });
+  assert.deepEqual(s.best.dates, ['2026-08-01']);
+
+  const day = (p, d, method = 'PUT', body = {}) => call(method, `/api/events/${ev.id}/participants/${p.id}/days/${d}`, method === 'PUT' ? body : undefined, as(p));
+  const ann = (await call('POST', `/api/events/${ev.id}/join`, { name: 'Ann' })).body.participant;
+  assert.equal((await day(ann, '2026-08-15')).status, 400);
+
+  // The host adds a day on their calendar: now everyone can pick it.
+  s = (await day(host, '2026-08-15')).body;
+  assert.deepEqual(s.dates, ['2026-08-01', '2026-08-08', '2026-08-15']);
+  assert.equal(s.event.endDate, '2026-08-15');
+  assert.equal((await day(ann, '2026-08-15')).status, 200);
+  assert.equal((await day(host, '2028-01-01')).status, 400, 'still within a year');
+
+  // ...and removes one: it stops being a choice (Ann's answer is hidden, not lost).
+  s = (await day(host, '2026-08-15', 'DELETE')).body;
+  assert.deepEqual(s.dates, ['2026-08-01', '2026-08-08']);
+  assert.equal(s.event.endDate, '2026-08-08');
+  assert.deepEqual(s.participants.find((p) => p.id === ann.id).days, {}, 'hidden answers are not counted');
+
+  // A guest can't continue as the host; a device with the organizer key can.
+  assert.equal((await call('POST', `/api/events/${ev.id}/join`, { name: 'chad' })).status, 403);
+  assert.equal((await call('POST', `/api/events/${ev.id}/join`, { name: 'chad' }, admin(ev))).body.participant.id, host.id);
+
+  // The host can't remove the locked-in date or the very last day.
+  await call('POST', `/api/events/${ev.id}/finalize`, { date: '2026-08-08' }, admin(ev));
+  assert.match((await day(host, '2026-08-08', 'DELETE')).body.error, /locked-in/);
+  await call('POST', `/api/events/${ev.id}/reopen`, undefined, admin(ev));
+  assert.equal((await day(host, '2026-08-01', 'DELETE')).status, 200);
+  assert.match((await day(host, '2026-08-08', 'DELETE')).body.error, /at least one day/);
+
+  // The organizer page's day picker edits the host's days too: new days are "all day".
+  s = (await call('PATCH', `/api/events/${ev.id}`, { dates: ['2026-08-08', '2026-08-22'] }, admin(ev))).body;
+  assert.deepEqual(s.dates, ['2026-08-08', '2026-08-22']);
+  assert.deepEqual(s.participants.find((p) => p.id === host.id).days, {
+    '2026-08-08': { note: '', start: 960, end: 1440 }, '2026-08-22': { note: '', start: null, end: null },
+  });
+
+  // Removing the host keeps their days as the choices.
+  s = (await call('DELETE', `/api/events/${ev.id}/participants/${host.id}`, undefined, admin(ev))).body;
+  assert.deepEqual(s.dates, ['2026-08-08', '2026-08-22']);
+  assert.equal(s.event.hostId, null);
 });
 
 test('guests join by name, mark days with notes, and the best date is computed', async () => {
@@ -123,7 +209,7 @@ test('organizer tools need the organizer key', async () => {
   assert.equal((await call('DELETE', `/api/events/${ev.id}/participants/${guest.id}`, undefined, as(guest))).status, 403);
   assert.equal((await call('DELETE', `/api/events/${ev.id}`)).status, 403);
 
-  const edited = await call('PATCH', `/api/events/${ev.id}`, { title: 'Christmas 2026', endDate: '2026-12-30' }, admin(ev));
+  const edited = await call('PATCH', `/api/events/${ev.id}`, { title: 'Christmas 2026', dates: [...RANGE, '2026-12-29', '2026-12-30'] }, admin(ev));
   assert.equal(edited.status, 200);
   assert.equal(edited.body.event.title, 'Christmas 2026');
   assert.equal(edited.body.dates.length, 11);
@@ -141,8 +227,8 @@ test('locking in a date, reopening, and deleting', async () => {
   assert.equal(done.body.event.finalTime, 960);
   assert.equal(done.body.event.finalMessage, 'Bring a dish');
 
-  // The range can't move away from the locked-in date.
-  assert.equal((await call('PATCH', `/api/events/${ev.id}`, { startDate: '2026-12-27' }, admin(ev))).status, 400);
+  // The days can't drop the locked-in date.
+  assert.equal((await call('PATCH', `/api/events/${ev.id}`, { dates: ['2026-12-27'] }, admin(ev))).status, 400);
 
   const open = await call('POST', `/api/events/${ev.id}/reopen`, undefined, admin(ev));
   assert.equal(open.body.event.finalDate, null);
@@ -155,7 +241,7 @@ test('locking in a date, reopening, and deleting', async () => {
 test('creating events is rate limited per address', async () => {
   let status = 201;
   for (let i = 0; i < 25 && status === 201; i++) {
-    status = (await call('POST', '/api/events', { title: 'T', startDate: '2026-01-01', endDate: '2026-01-02', creatorName: 'C' })).status;
+    status = (await call('POST', '/api/events', { title: 'T', dates: ['2026-01-01'], creatorName: 'C' })).status;
   }
   assert.equal(status, 429);
 });

@@ -349,3 +349,54 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 /* your hours on the calendar squares, e.g. "4p+" */
 .day .hrs { font-size: .56rem; font-weight: 700; line-height: 1; margin-top: 3px; opacity: .9; letter-spacing: -.01em; white-space: nowrap; }
 @media (min-width: 700px) { .day .hrs { font-size: .68rem; } }
+
+/* ---------- new event, one step at a time ---------- */
+.wizard { max-width: 560px; margin: 0 auto; }
+.wiz-top { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 12px; }
+.wiz-dots { display: flex; gap: 6px; }
+.wiz-dots span { width: 26px; height: 5px; border-radius: 3px; background: var(--brand-line); }
+.wiz-dots span.on { background: var(--brand); }
+.wiz-card { padding: 22px 20px; }
+.wiz-title { font-size: clamp(1.45rem, 5vw, 1.8rem); }
+.wiz-sub { margin-top: 6px; }
+.wiz-body { margin-top: 18px; }
+.wiz-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 20px; }
+.wiz-nav .btn { min-width: 110px; }
+#wiz-err:not(:empty) { margin-top: 14px; }
+.wiz-summary { margin-top: 12px; font-weight: 600; color: var(--brand-ink); }
+.wiz-hours { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+#dayhours > p { margin-top: 8px; }
+
+.choices { display: grid; gap: 10px; margin-top: 16px; }
+.choice {
+  display: flex; gap: 12px; align-items: flex-start; text-align: left; width: 100%; padding: 14px;
+  background: var(--surface); border: 2px solid var(--line-strong); border-radius: 12px; color: var(--text); cursor: pointer; font: inherit;
+}
+.choice strong { display: block; }
+.choice .small { display: block; margin-top: 2px; }
+.choice.on { border-color: var(--mine); background: var(--mine-soft); }
+.choice .radio { flex: none; width: 22px; height: 22px; margin-top: 1px; border: 2px solid var(--line-strong); border-radius: 50%; background: var(--surface); }
+.choice.on .radio { border: 7px solid var(--mine); }
+
+.chips.big { gap: 8px; }
+.chips.big .chip { padding: 11px 16px; font-size: .95rem; }
+
+.review { margin: 16px 0 0; border-top: 1px solid var(--line); }
+.review > div { display: flex; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
+.review dt { flex: none; width: 96px; color: var(--muted); }
+.review dd { margin: 0; flex: 1; min-width: 0; }
+
+/* the month-at-a-time day picker */
+.picker-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.picker-head h3 { margin: 0; font-size: 1.05rem; }
+.picker-nav {
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface);
+  color: var(--brand-ink); font-size: 1.4rem; line-height: 1; cursor: pointer;
+}
+.picker-nav:disabled { opacity: .3; cursor: default; }
+.picker-count { font-size: .75rem; font-weight: 600; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: 2px 8px; margin-left: 4px; }
+.day.pick { background: var(--surface); }
+
+.day.addable { background: transparent; border: 1px dashed var(--line-strong); color: var(--faint); }
+.legend .l-add { background: transparent; border: 1px dashed var(--line-strong); }
+.pill.host { background: var(--brand-soft); color: var(--brand-ink); }

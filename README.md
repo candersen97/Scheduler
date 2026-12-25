@@ -2,7 +2,7 @@
 
 Find the day that works for everyone in a big group, without a week of back-and-forth in the group text.
 
-1. **Create an event**: a name, a range of dates ("Dec 18 – Jan 3"), optional details, and your name. No account.
+1. **Create an event**, one step at a time: its name, whether you're the host, the days, about how long, and any details. A host marks the days (and hours) they're free, and those are the only days guests can choose. Someone setting it up for others picks the possible days. No account.
 2. **Share the link** to your family or friends group text. On a phone the **Share link** button opens the share sheet; on a computer it copies the link.
 3. **Everyone taps the days they're free.** Guests type their name the first time, or pick it from the list when they come back (on any device). They see a calendar shaded by how many people are free each day, and can add a note to a day, like "only after 4pm".
 4. **Gather picks the best day as answers come in:**

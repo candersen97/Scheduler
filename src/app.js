@@ -2,10 +2,12 @@ import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeBest, datesInRange, daysBetween, DAY_MINUTES, isValidDate, isValidTime, STEP } from './scheduling.js';
+import { tx } from './db.js';
+import { computeBest, daysBetween, DAY_MINUTES, isValidDate, isValidTime, STEP } from './scheduling.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MAX_RANGE_DAYS = 366;
+const MAX_DAYS = 120; // possible days on one event
 
 const randomId = (bytes) => crypto.randomBytes(bytes).toString('base64url');
 const clean = (s, max) => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
@@ -52,11 +54,14 @@ function parseHours(body) {
   return start === 0 && end === DAY_MINUTES ? [null, null] : [start, end];
 }
 
-function checkRange(title, startDate, endDate) {
-  if (!title) throw new HttpError(400, 'Give your event a name.');
-  if (!isValidDate(startDate) || !isValidDate(endDate)) throw new HttpError(400, 'Choose a start and end date.');
-  if (endDate < startDate) throw new HttpError(400, 'The end date must be on or after the start date.');
-  if (daysBetween(startDate, endDate) >= MAX_RANGE_DAYS) throw new HttpError(400, 'Keep the date range under a year.');
+/** A list of possible days: sorted, no repeats, at least one, all within a year. */
+function cleanDates(list) {
+  if (!Array.isArray(list) || !list.length) throw new HttpError(400, 'Pick at least one day.');
+  if (list.some((d) => !isValidDate(d))) throw new HttpError(400, "One of those days doesn't look right.");
+  const out = [...new Set(list)].sort();
+  if (out.length > MAX_DAYS) throw new HttpError(400, `Pick ${MAX_DAYS} days or fewer.`);
+  if (daysBetween(out[0], out[out.length - 1]) >= MAX_RANGE_DAYS) throw new HttpError(400, 'Keep all the days within a year.');
+  return out;
 }
 
 export function createApp({ db, env = process.env }) {
@@ -74,9 +79,13 @@ export function createApp({ db, env = process.env }) {
 
   const q = {
     event: db.prepare('SELECT * FROM events WHERE id = ?'),
-    insertEvent: db.prepare(`INSERT INTO events (id, admin_key, title, description, start_date, end_date, creator_name, duration_min)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-    updateEvent: db.prepare('UPDATE events SET title = ?, description = ?, start_date = ?, end_date = ?, duration_min = ? WHERE id = ?'),
+    insertEvent: db.prepare(`INSERT INTO events (id, admin_key, title, description, start_date, end_date, day_list, creator_name, duration_min)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    updateEvent: db.prepare('UPDATE events SET title = ?, description = ?, duration_min = ? WHERE id = ?'),
+    setHost: db.prepare('UPDATE events SET host_id = ? WHERE id = ?'),
+    setDayList: db.prepare('UPDATE events SET day_list = ?, host_id = NULL WHERE id = ?'),
+    setRange: db.prepare('UPDATE events SET start_date = ?, end_date = ? WHERE id = ?'),
+    personDates: db.prepare('SELECT date FROM availability WHERE participant_id = ? ORDER BY date'),
     finalize: db.prepare("UPDATE events SET final_date = ?, final_time = ?, final_message = ?, finalized_at = datetime('now') WHERE id = ?"),
     reopen: db.prepare('UPDATE events SET final_date = NULL, final_time = NULL, final_message = NULL, finalized_at = NULL WHERE id = ?'),
     deleteEvent: db.prepare('DELETE FROM events WHERE id = ?'), // cascades to people and their days
@@ -119,10 +128,23 @@ export function createApp({ db, env = process.env }) {
     return { id: Number(r.lastInsertRowid), name, token };
   }
 
+  /** The days guests can pick: the host's own days, or the organizer's list. */
+  function eventDates(ev) {
+    if (ev.host_id != null) return q.personDates.all(ev.host_id).map((r) => r.date);
+    return JSON.parse(ev.day_list || '[]');
+  }
+  /** Keep the stored first and last day in step with the possible days. */
+  function syncRange(ev) {
+    const dates = eventDates(ev);
+    if (dates.length) q.setRange.run(dates[0], dates[dates.length - 1], ev.id);
+  }
+
   function publicState(ev) {
-    const dates = datesInRange(ev.start_date, ev.end_date);
+    const dates = eventDates(ev);
     const people = q.participants.all(ev.id);
-    const avail = q.availability.all(ev.id);
+    // Answers for days that are no longer choices stay saved, but aren't shown or counted.
+    const open = new Set(dates);
+    const avail = q.availability.all(ev.id).filter((a) => open.has(a.date));
     const byPerson = new Map(people.map((p) => [p.id, {}]));
     // Each marked day: { note, start, end }. start/end are minutes from midnight, or null for all day.
     for (const a of avail) byPerson.get(a.participant_id)[a.date] = { note: a.note, start: a.start_min, end: a.end_min };
@@ -131,9 +153,10 @@ export function createApp({ db, env = process.env }) {
         id: ev.id,
         title: ev.title,
         description: ev.description,
-        startDate: ev.start_date,
-        endDate: ev.end_date,
+        startDate: dates[0] ?? ev.start_date,
+        endDate: dates[dates.length - 1] ?? ev.end_date,
         creatorName: ev.creator_name,
+        hostId: ev.host_id,
         durationMin: ev.duration_min,
         finalDate: ev.final_date,
         finalTime: ev.final_time,
@@ -155,16 +178,29 @@ export function createApp({ db, env = process.env }) {
     const description = cleanText(b.description, 2000);
     const creatorName = clean(b.creatorName, 60);
     const duration = parseDuration(b.durationMin);
-    checkRange(title, b.startDate, b.endDate);
+    if (!title) throw new HttpError(400, 'Give your event a name.');
     if (!creatorName) throw new HttpError(400, 'Enter your name.');
+    // A host marks the days they're free (with hours if they like); those become the possible days.
+    // Someone organizing for others just picks the possible days.
+    const isHost = Boolean(b.isHost);
+    const hostDays = isHost ? (b.days && typeof b.days === 'object' && !Array.isArray(b.days) ? b.days : {}) : null;
+    const dates = cleanDates(isHost ? Object.keys(hostDays) : b.dates);
+    const hours = isHost ? Object.fromEntries(dates.map((d) => [d, parseHours(hostDays[d])])) : null;
     if (!creates(req.ip)) throw new HttpError(429, 'Too many new events from here. Try again in an hour.');
 
     const id = randomId(6);
-    q.insertEvent.run(id, randomId(18), title, description, b.startDate, b.endDate, creatorName, duration);
+    const adminKey = randomId(18);
+    const participant = tx(db, () => {
+      q.insertEvent.run(id, adminKey, title, description, dates[0], dates[dates.length - 1],
+        isHost ? null : JSON.stringify(dates), creatorName, duration);
+      if (!isHost) return null;
+      const host = addParticipant({ id }, creatorName);
+      for (const d of dates) q.upsertDay.run(host.id, d, cleanText(hostDays[d]?.note, 200), ...hours[d]);
+      q.setHost.run(host.id, id);
+      return host;
+    });
     const ev = loadEvent(id);
-    // The organizer is the first participant, so their own days count too.
-    const participant = addParticipant(ev, creatorName);
-    res.status(201).json({ id, adminKey: ev.admin_key, ...links(req, ev), participant });
+    res.status(201).json({ id, adminKey, ...links(req, ev), participant });
   }));
 
   app.get('/api/events/:id', route((req, res) => {
@@ -183,6 +219,10 @@ export function createApp({ db, env = process.env }) {
     const name = clean(req.body?.name, 60);
     if (!name) throw new HttpError(400, 'Enter your name.');
     const existing = q.participantByName.get(ev.id, name);
+    // The host's days set everyone's choices, so only the organizer's devices can continue as the host.
+    if (existing && existing.id === ev.host_id && !canManage(req, ev)) {
+      throw new HttpError(403, `${existing.name} is the host. If that's you, open your organizer link on this device first. If not, add a last name.`);
+    }
     const participant = existing ? { id: existing.id, name: existing.name, token: existing.token } : addParticipant(ev, name);
     res.json({ participant });
   }));
@@ -191,17 +231,30 @@ export function createApp({ db, env = process.env }) {
     const ev = loadEvent(req.params.id);
     const p = requireParticipant(req, ev);
     const date = req.params.date;
-    if (!isValidDate(date) || date < ev.start_date || date > ev.end_date) throw new HttpError(400, "That day isn't in this event's range.");
+    const dates = eventDates(ev);
+    if (!isValidDate(date)) throw new HttpError(400, "That day doesn't look right.");
+    // The host can add days (they become choices for everyone); guests pick from the possible days.
+    if (p.id === ev.host_id) cleanDates([...dates, date]);
+    else if (!dates.includes(date)) throw new HttpError(400, "That day isn't one of the choices for this event.");
     const [start, end] = parseHours(req.body);
     q.upsertDay.run(p.id, date, cleanText(req.body?.note, 200), start, end);
-    res.json(publicState(ev));
+    if (p.id === ev.host_id) syncRange(ev);
+    res.json(publicState(loadEvent(ev.id)));
   }));
 
   app.delete('/api/events/:id/participants/:pid/days/:date', route((req, res) => {
     const ev = loadEvent(req.params.id);
     const p = requireParticipant(req, ev);
-    q.deleteDay.run(p.id, req.params.date);
-    res.json(publicState(ev));
+    const date = req.params.date;
+    if (p.id === ev.host_id) {
+      // Taking away a host day takes it away as a choice for everyone.
+      const dates = eventDates(ev);
+      if (dates.length === 1 && dates[0] === date) throw new HttpError(400, 'An event needs at least one day. To call it off, delete the event.');
+      if (ev.final_date === date) throw new HttpError(400, "That's the locked-in date. Reopen voting first.");
+    }
+    q.deleteDay.run(p.id, date);
+    if (p.id === ev.host_id) syncRange(ev);
+    res.json(publicState(loadEvent(ev.id)));
   }));
 
   // ---------- organizer tools (need the event's admin key) ----------
@@ -211,13 +264,25 @@ export function createApp({ db, env = process.env }) {
     const b = req.body ?? {};
     const title = b.title === undefined ? ev.title : clean(b.title, 120);
     const description = b.description === undefined ? ev.description : cleanText(b.description, 2000);
-    const startDate = b.startDate ?? ev.start_date, endDate = b.endDate ?? ev.end_date;
     const duration = b.durationMin === undefined ? ev.duration_min : parseDuration(b.durationMin);
-    checkRange(title, startDate, endDate);
-    if (ev.final_date && (ev.final_date < startDate || ev.final_date > endDate)) {
-      throw new HttpError(400, 'The locked-in date would fall outside the new range. Reopen voting first.');
+    if (!title) throw new HttpError(400, 'Give your event a name.');
+    const dates = b.dates === undefined ? null : cleanDates(b.dates);
+    if (dates && ev.final_date && !dates.includes(ev.final_date)) {
+      throw new HttpError(400, "The locked-in date isn't in those days. Reopen voting first.");
     }
-    q.updateEvent.run(title, description, startDate, endDate, duration, ev.id);
+    tx(db, () => {
+      q.updateEvent.run(title, description, duration, ev.id);
+      if (!dates) return;
+      if (ev.host_id != null) {
+        // The host's days are the choices: new days are added as "free all day", dropped days are cleared.
+        const had = new Set(eventDates(ev));
+        for (const d of dates) if (!had.has(d)) q.upsertDay.run(ev.host_id, d, '', null, null);
+        for (const d of had) if (!dates.includes(d)) q.deleteDay.run(ev.host_id, d);
+      } else {
+        q.setDayList.run(JSON.stringify(dates), ev.id);
+      }
+      syncRange(ev);
+    });
     res.json(publicState(loadEvent(ev.id)));
   }));
 
@@ -225,7 +290,7 @@ export function createApp({ db, env = process.env }) {
     const ev = loadEvent(req.params.id);
     requireAdmin(req, ev);
     const date = req.body?.date;
-    if (!isValidDate(date) || date < ev.start_date || date > ev.end_date) throw new HttpError(400, 'Pick a date within the event range.');
+    if (!eventDates(ev).includes(date)) throw new HttpError(400, "Pick one of the event's days.");
     const time = req.body?.time ?? null;
     if (time !== null && (!isValidTime(time) || time >= DAY_MINUTES)) throw new HttpError(400, "That start time doesn't look right.");
     q.finalize.run(date, time, cleanText(req.body?.message, 4000), ev.id);
@@ -242,8 +307,13 @@ export function createApp({ db, env = process.env }) {
   app.delete('/api/events/:id/participants/:pid', route((req, res) => {
     const ev = loadEvent(req.params.id);
     requireAdmin(req, ev);
-    q.deleteParticipant.run(Number(req.params.pid), ev.id);
-    res.json(publicState(ev));
+    const pid = Number(req.params.pid);
+    tx(db, () => {
+      // Without the host, their days stay on as the event's list of possible days.
+      if (pid === ev.host_id) q.setDayList.run(JSON.stringify(eventDates(ev)), ev.id);
+      q.deleteParticipant.run(pid, ev.id);
+    });
+    res.json(publicState(loadEvent(ev.id)));
   }));
 
   app.delete('/api/events/:id', route((req, res) => {

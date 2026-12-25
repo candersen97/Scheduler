@@ -125,6 +125,110 @@ function hoursBar(day) {
   return `<div class="tl" aria-hidden="true"><div class="tl-fill" style="left:${pos(a)}%;right:${(100 - pos(b)).toFixed(1)}%"></div></div>`;
 }
 
+/** "All day | Only some hours", and when some: presets and a from/to slider. */
+function hoursControl(day) {
+  const some = hasHours(day);
+  const from = some ? Math.max(day.start, SLIDER_MIN) : 16 * 60, to = some ? day.end : DAY_END;
+  return `<div class="seg" role="group" aria-label="Which hours">
+      <button type="button" data-mode="all" class="${some ? '' : 'on'}" aria-pressed="${!some}">All day</button>
+      <button type="button" data-mode="some" class="${some ? 'on' : ''}" aria-pressed="${some}">Only some hours</button></div>
+    ${some ? `<div class="hours">
+      <div class="chips">${HOUR_PRESETS.map(([name, a, b]) => `<button type="button" class="chip ${a === from && b === to ? 'on' : ''}" data-from="${a}" data-to="${b}">${name}</button>`).join('')}</div>
+      <div class="hours-range" style="--from:${(from - SLIDER_MIN) / (DAY_END - SLIDER_MIN)};--to:${(to - SLIDER_MIN) / (DAY_END - SLIDER_MIN)}">
+        <div class="track"></div><div class="fill"></div>
+        <input type="range" id="hfrom" min="${SLIDER_MIN}" max="${DAY_END}" step="30" value="${from}" aria-label="Free from">
+        <input type="range" id="hto" min="${SLIDER_MIN}" max="${DAY_END}" step="30" value="${to}" aria-label="Free until">
+      </div>
+      <div class="ticks" aria-hidden="true"><span>6a</span><span>9a</span><span>noon</span><span>3p</span><span>6p</span><span>9p</span><span>late</span></div>
+      <div class="hours-label" id="hlabel">${esc(fmtTime(from))} to ${esc(fmtTime(to))}</div>
+    </div>` : ''}`;
+}
+
+/** Wire up an hoursControl inside root. current() gives the day; save(start, end) stores it (null, null = all day). */
+function wireHoursControl(root, current, save) {
+  $$('.seg button', root).forEach((b) => b.addEventListener('click', () => {
+    const some = b.dataset.mode === 'some';
+    if (some === hasHours(current())) return;
+    save(some ? 16 * 60 : null, some ? DAY_END : null);
+  }));
+  $$('.hours .chip', root).forEach((b) => b.addEventListener('click', () => save(Number(b.dataset.from), Number(b.dataset.to))));
+  const from = $('#hfrom', root), to = $('#hto', root);
+  if (!from) return;
+  const wrap = $('.hours-range', root);
+  const show = (moved) => {
+    let a = Number(from.value), b = Number(to.value);
+    // Keep at least half an hour between the two ends: push the other one along.
+    if (b - a < 30) {
+      if (moved === from) { a = Math.min(a, DAY_END - 30); b = a + 30; } else { b = Math.max(b, SLIDER_MIN + 30); a = b - 30; }
+      from.value = a; to.value = b;
+    }
+    wrap.style.setProperty('--from', (a - SLIDER_MIN) / (DAY_END - SLIDER_MIN));
+    wrap.style.setProperty('--to', (b - SLIDER_MIN) / (DAY_END - SLIDER_MIN));
+    // When both ends are near the right, the "from" handle must be on top to be grabbable.
+    from.style.zIndex = a > DAY_END - 120 ? 3 : 1;
+    $('#hlabel', root).textContent = `${fmtTime(a)} to ${fmtTime(b)}`;
+    $$('.hours .chip', root).forEach((c) => c.classList.toggle('on', Number(c.dataset.from) === a && Number(c.dataset.to) === b));
+  };
+  for (const el of [from, to]) {
+    el.addEventListener('input', () => show(el));
+    el.addEventListener('change', () => save(Number(from.value), Number(to.value)));
+  }
+  show(null);
+}
+
+const WEEKDAYS = [...Array(7)].map((_, i) => new Date(Date.UTC(2023, 0, 1 + i)).toLocaleDateString(undefined, { weekday: 'narrow', timeZone: 'UTC' }));
+const isoOf = (y, mo, d) => new Date(Date.UTC(y, mo, d)).toISOString().slice(0, 10);
+const monthTitle = (y, mo) => new Date(Date.UTC(y, mo, 1)).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/**
+ * A one-month calendar for picking days, with arrows to move between months.
+ * opts: { month: 'YYYY-MM', days: { iso: {start, end} }, focus: iso, onTap(iso), onMonth('YYYY-MM') }
+ * Days before today can't be picked.
+ */
+function pickerHtml({ month, days, focus }) {
+  const [y, mo] = month.split('-').map(Number).map((n, i) => (i ? n - 1 : n));
+  const today = todayIso();
+  const thisMonth = today.slice(0, 7);
+  const lead = new Date(Date.UTC(y, mo, 1)).getUTCDay();
+  const daysIn = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  let cells = '<div class="day blank"></div>'.repeat(lead);
+  for (let d = 1; d <= daysIn; d++) {
+    const iso = isoOf(y, mo, d);
+    if (iso < today) { cells += `<div class="day out" aria-hidden="true"><span class="num">${d}</span></div>`; continue; }
+    const on = iso in days;
+    const cls = ['day', 'pick', on && 'mine', on && focus === iso && 'selected'].filter(Boolean).join(' ');
+    cells += `<button type="button" class="${cls}" data-date="${iso}" aria-pressed="${on}" aria-label="${esc(fmtLong(iso))}${on ? `, picked${hasHours(days[iso]) ? ` ${esc(hoursText(days[iso]))}` : ''}` : ''}">
+      <span class="num">${d}</span>${hasHours(days[iso]) ? `<span class="hrs">${esc(tinyHours(days[iso]))}</span>` : ''}</button>`;
+  }
+  const count = (m) => Object.keys(days).filter((x) => x.startsWith(m)).length;
+  const shift = (n) => { const t = new Date(Date.UTC(y, mo + n, 1)); return t.toISOString().slice(0, 7); };
+  const prev = shift(-1), next = shift(1);
+  const farthest = new Date(Date.UTC(Number(thisMonth.slice(0, 4)), Number(thisMonth.slice(5)) - 1 + 12, 1));
+  const lastMonth = farthest.toISOString().slice(0, 7); // pick up to a year ahead
+  const picked = count(month);
+  return `<div class="picker">
+    <div class="picker-head">
+      <button type="button" class="picker-nav" data-month="${prev}" ${month <= thisMonth ? 'disabled' : ''} aria-label="Previous month">‹</button>
+      <h3>${esc(monthTitle(y, mo))}${picked ? ` <span class="picker-count">${picked} picked</span>` : ''}</h3>
+      <button type="button" class="picker-nav" data-month="${next}" ${next > lastMonth ? 'disabled' : ''} aria-label="Next month">›</button>
+    </div>
+    <div class="weekdays">${WEEKDAYS.map((w) => `<div>${w}</div>`).join('')}</div>
+    <div class="days">${cells}</div>
+  </div>`;
+}
+function mountPicker(el, opts) {
+  el.innerHTML = pickerHtml(opts);
+  $$('[data-month]', el).forEach((b) => b.addEventListener('click', () => opts.onMonth(b.dataset.month)));
+  $$('button.day', el).forEach((b) => b.addEventListener('click', () => opts.onTap(b.dataset.date)));
+}
+
+/** "6 days · Dec 20 – Jan 3" */
+function daysSummary(list) {
+  if (!list.length) return 'No days picked yet';
+  const sorted = [...list].sort();
+  return `${plural(sorted.length, 'day')} · ${rangeText({ startDate: sorted[0], endDate: sorted[sorted.length - 1] })}`;
+}
+
 async function copy(text, done = 'Copied') {
   try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Copy this:', text); }
 }
@@ -169,8 +273,8 @@ function route() {
   let m;
   if ((m = path.match(/^\/e\/([\w-]+)\/admin\/?$/))) return renderAdmin(m[1]);
   if ((m = path.match(/^\/e\/([\w-]+)\/?$/))) return renderEvent(m[1]);
-  if (path === '/new') return renderHome(true);
-  return renderHome(false);
+  if (path === '/new') return renderWizard();
+  return renderHome();
 }
 
 function loading() {
@@ -222,71 +326,211 @@ function wireMyEvents() {
   }
 }
 
-function renderHome(formOnly) {
-  const today = todayIso();
+// The event being set up, one step at a time. Kept in memory while the steps go by.
+let draft = null;
+const newDraft = (title = '') => ({ title, name: store.get('name', ''), isHost: null, days: {}, focus: null, month: todayIso().slice(0, 7), durationMin: null, description: '' });
+const STEPS_TOTAL = 5;
+
+function renderHome() {
   app.innerHTML = `
-    ${formOnly ? '<section class="event-head"><h1>New event</h1></section>' : `
     <section class="hero">
       <h1>Find the day that works for everyone.</h1>
       <p>Create an event, text the link to your family or friends, and everyone taps the days they're free. No accounts, no apps. Gather finds the earliest day the most people can make it.</p>
     </section>
-    ${myEventsCard()}`}
-    <form id="create" class="card stack" novalidate ${formOnly ? '' : 'style="margin-top:16px"'}>
-      ${formOnly ? '' : '<h2>Start a new event</h2>'}
-      <div class="field"><label for="title">What's the occasion?</label>
-        <input id="title" type="text" maxlength="120" placeholder="Family Christmas get-together" required></div>
-      <div class="grid-2 collapse">
-        <div class="field" style="margin:0"><label for="start">Earliest date</label><input id="start" type="date" min="${today}" required></div>
-        <div class="field" style="margin:0"><label for="end">Latest date</label><input id="end" type="date" min="${today}" required></div>
-      </div>
-      <div class="field"><label for="dur">About how long? <span class="hint">optional, helps pick a start time</span></label>
-        <select id="dur">${durationOptions(null)}</select></div>
-      <div class="field"><label for="desc">Details <span class="hint">optional</span></label>
-        <textarea id="desc" maxlength="2000" placeholder="Potluck at Grandma's. Bring a dish!"></textarea></div>
-      <div class="field"><label for="cname">Your name <span class="hint">shown to everyone</span></label>
-        <input id="cname" type="text" maxlength="60" autocomplete="name" value="${esc(store.get('name', ''))}" required></div>
-      <button class="btn block" id="create-btn">Create event</button>
-      <p class="error" id="create-err"></p>
+    ${myEventsCard()}
+    <form id="start" class="card stack" novalidate style="margin-top:16px">
+      <h2>Start a new event</h2>
+      <div class="field"><label for="title">What are you planning?</label>
+        <input id="title" type="text" maxlength="120" placeholder="Family Christmas get-together" enterkeyhint="next"></div>
+      <button class="btn block">Next</button>
+      <p class="error" id="start-err"></p>
     </form>`;
   wireMyEvents();
-
-  $('#start').addEventListener('change', (e) => { $('#end').min = e.target.value; if (!$('#end').value || $('#end').value < e.target.value) $('#end').value = e.target.value; });
-  $('#create').addEventListener('submit', async (e) => {
+  $('#start').addEventListener('submit', (e) => {
     e.preventDefault();
-    const err = $('#create-err');
-    err.textContent = '';
-    const btn = $('#create-btn');
-    btn.disabled = true;
-    btn.textContent = 'Creating…';
-    try {
-      const body = {
-        title: $('#title').value, description: $('#desc').value,
-        startDate: $('#start').value, endDate: $('#end').value, creatorName: $('#cname').value,
-        durationMin: $('#dur').value ? Number($('#dur').value) : null,
-      };
-      const res = await api('POST', '/api/events', body);
-      store.set('admin.' + res.id, res.adminKey);
-      store.set('me.' + res.id, res.participant);
-      store.set('name', res.participant.name);
-      rememberEvent(res.id, body.title.trim(), 'organizer');
-      renderCreated(res, body);
-    } catch (ex) {
-      err.textContent = ex.message;
-      btn.disabled = false;
-      btn.textContent = 'Create event';
-    }
+    const title = $('#title').value.trim();
+    if (!title) { $('#start-err').textContent = 'Give your event a name.'; $('#title').focus(); return; }
+    draft = newDraft(title);
+    navigate('/new?step=2');
   });
 }
 
-function renderCreated(res, body) {
+/** The new-event steps: 1 name, 2 you and hosting, 3 days, 4 how long, 5 details. */
+function renderWizard() {
+  let step = Number(new URLSearchParams(location.search).get('step')) || 1;
+  if (!draft) { draft = newDraft(); step = 1; }
+  // Don't skip ahead past a step that isn't filled in (e.g. after a reload).
+  if (step > 1 && !draft.title) step = 1;
+  if (step > 2 && (!draft.name || draft.isHost === null)) step = 2;
+  if (step > 3 && !Object.keys(draft.days).length) step = 3;
+  step = Math.min(Math.max(step, 1), STEPS_TOTAL);
+  if (Number(new URLSearchParams(location.search).get('step') || 1) !== step) history.replaceState({}, '', `/new?step=${step}`);
+  const go = (n) => navigate(`/new?step=${n}`);
+  const host = draft.isHost;
+
+  const shell = (title, sub, body, nextLabel = 'Next') => `
+    <section class="wizard">
+      <div class="wiz-top">
+        <div class="wiz-dots" aria-label="Step ${step} of ${STEPS_TOTAL}">${[...Array(STEPS_TOTAL)].map((_, i) => `<span class="${i < step ? 'on' : ''}"></span>`).join('')}</div>
+        <span class="faint small">Step ${step} of ${STEPS_TOTAL}</span>
+      </div>
+      <form id="wiz" class="card wiz-card" novalidate>
+        ${draft.title && step > 1 ? `<p class="best-label">${esc(draft.title)}</p>` : ''}
+        <h1 class="wiz-title">${title}</h1>
+        ${sub ? `<p class="muted wiz-sub">${sub}</p>` : ''}
+        <div class="wiz-body">${body}</div>
+        <p class="error" id="wiz-err"></p>
+        <div class="wiz-nav">
+          ${step > 1 ? '<button type="button" class="btn secondary" id="back">Back</button>' : '<a class="btn secondary" href="/" data-link>Cancel</a>'}
+          <button class="btn" id="next">${nextLabel}</button>
+        </div>
+      </form>
+    </section>`;
+  const fail = (msg) => { $('#wiz-err').textContent = msg; };
+
+  if (step === 1) {
+    app.innerHTML = shell('What are you planning?', 'Give it a name everyone will recognize.',
+      `<input id="title" type="text" maxlength="120" placeholder="Family Christmas get-together" value="${esc(draft.title)}" aria-label="Event name" enterkeyhint="next">`);
+    $('#title').focus();
+    $('#wiz').addEventListener('submit', (e) => {
+      e.preventDefault();
+      draft.title = $('#title').value.trim();
+      if (!draft.title) return fail('Give your event a name.');
+      go(2);
+    });
+  }
+
+  if (step === 2) {
+    const choice = (val, title, text) => `<button type="button" class="choice ${draft.isHost === val ? 'on' : ''}" data-host="${val}" aria-pressed="${draft.isHost === val}">
+      <span class="radio"></span><span><strong>${title}</strong><span class="muted small">${text}</span></span></button>`;
+    app.innerHTML = shell('Are you the host?', '',
+      `<div class="field"><label for="cname">Your name <span class="hint">shown to everyone</span></label>
+        <input id="cname" type="text" maxlength="60" autocomplete="name" value="${esc(draft.name)}" placeholder="e.g. Chad"></div>
+      <div class="choices" role="group" aria-label="Are you the host?">
+        ${choice(true, "Yes, I'm hosting", "You'll mark the days you're free. Guests can only choose from those days.")}
+        ${choice(false, "No, I'm setting it up for someone else", "You'll pick the possible days. You won't be counted as a guest.")}
+      </div>`);
+    if (!draft.name) $('#cname').focus();
+    $$('.choice').forEach((b) => b.addEventListener('click', () => {
+      draft.isHost = b.dataset.host === 'true';
+      $('#wiz-err').textContent = '';
+      $$('.choice').forEach((c) => { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', c === b); });
+    }));
+    $('#cname').addEventListener('input', (e) => { draft.name = e.target.value; });
+    $('#wiz').addEventListener('submit', (e) => {
+      e.preventDefault();
+      draft.name = $('#cname').value.trim();
+      if (!draft.name) { $('#cname').focus(); return fail('Enter your name.'); }
+      if (draft.isHost === null) return fail('Choose whether you’re the host.');
+      go(3);
+    });
+  }
+
+  if (step === 3) {
+    app.innerHTML = shell(host ? 'When are you free to host?' : 'Which days could work?',
+      host ? 'Tap every day that works for you. Guests will only be able to choose from these days.'
+        : 'Tap each possible day. Guests will only be able to choose from these days.',
+      `<div id="picker"></div>
+       <p class="wiz-summary" id="summary"></p>
+       ${host ? '<div id="dayhours"></div>' : ''}`);
+    const draw = () => {
+      mountPicker($('#picker'), {
+        month: draft.month, days: draft.days, focus: host ? draft.focus : null,
+        onMonth: (m) => { draft.month = m; draw(); },
+        onTap: (d) => {
+          const on = d in draft.days;
+          if (!host) { on ? delete draft.days[d] : (draft.days[d] = { start: null, end: null }); }
+          else if (!on) { draft.days[d] = { start: null, end: null }; draft.focus = d; }   // tap a new day: free all day
+          else if (draft.focus === d) { delete draft.days[d]; draft.focus = null; }      // tap it again: undo
+          else draft.focus = d;                                                          // tap another of your days: its hours
+          $('#wiz-err').textContent = '';
+          draw();
+        },
+      });
+      $('#summary').textContent = daysSummary(Object.keys(draft.days));
+      const box = $('#dayhours');
+      if (!box) return;
+      const d = draft.focus;
+      if (!d || !(d in draft.days)) {
+        box.innerHTML = Object.keys(draft.days).length ? '<p class="faint small">Tap one of your days to set hours, or tap it twice to remove it.</p>' : '';
+        return;
+      }
+      box.innerHTML = `<div class="wiz-hours"><h3>${esc(fmtLong(d))}</h3>${hoursControl(draft.days[d])}</div>`;
+      wireHoursControl(box, () => draft.days[d], (a, b) => { draft.days[d] = { start: a, end: b }; draw(); });
+    };
+    draw();
+    $('#wiz').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!Object.keys(draft.days).length) return fail(host ? 'Tap at least one day you’re free.' : 'Tap at least one day.');
+      go(4);
+    });
+  }
+
+  if (step === 4) {
+    const opts = [[null, 'Not sure yet'], ...DURATIONS.map((m) => [m, `${m / 60} hour${m === 60 ? '' : 's'}`])];
+    app.innerHTML = shell('About how long will it last?', 'Optional. It helps Gather suggest a start time when people are only free for part of a day.',
+      `<div class="chips big" role="group" aria-label="How long">${opts.map(([m, label]) => `<button type="button" class="chip ${draft.durationMin === m ? 'on' : ''}" data-min="${m ?? ''}">${label}</button>`).join('')}</div>`);
+    $$('.chip').forEach((b) => b.addEventListener('click', () => {
+      draft.durationMin = b.dataset.min ? Number(b.dataset.min) : null;
+      $$('.chip').forEach((c) => c.classList.toggle('on', c === b));
+    }));
+    $('#wiz').addEventListener('submit', (e) => { e.preventDefault(); go(5); });
+  }
+
+  if (step === 5) {
+    const dayList = Object.keys(draft.days).sort();
+    const withHours = dayList.filter((d) => hasHours(draft.days[d])).length;
+    app.innerHTML = shell('Anything guests should know?', 'Optional: where, what to bring, who’s invited.',
+      `<textarea id="desc" maxlength="2000" placeholder="Potluck at Grandma's. Bring a dish!" aria-label="Details">${esc(draft.description)}</textarea>
+       <dl class="review">
+         <div><dt>Event</dt><dd>${esc(draft.title)} <button type="button" class="link-btn small" data-edit="1">Change</button></dd></div>
+         <div><dt>${host ? 'Host' : 'Set up by'}</dt><dd>${esc(draft.name)} <button type="button" class="link-btn small" data-edit="2">Change</button></dd></div>
+         <div><dt>${host ? 'Your days' : 'Possible days'}</dt><dd>${esc(daysSummary(dayList))}${withHours ? ` <span class="faint">(${withHours} with set hours)</span>` : ''} <button type="button" class="link-btn small" data-edit="3">Change</button></dd></div>
+         <div><dt>How long</dt><dd>${draft.durationMin ? esc(durationText(draft.durationMin)) : 'Not set'} <button type="button" class="link-btn small" data-edit="4">Change</button></dd></div>
+       </dl>`, 'Create event');
+    $('#desc').addEventListener('input', (e) => { draft.description = e.target.value; });
+    $$('[data-edit]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.edit))));
+    $('#wiz').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('#next');
+      btn.disabled = true;
+      btn.textContent = 'Creating…';
+      try {
+        const body = {
+          title: draft.title, creatorName: draft.name, description: $('#desc').value,
+          durationMin: draft.durationMin, isHost: host,
+          ...(host ? { days: draft.days } : { dates: dayList }),
+        };
+        const res = await api('POST', '/api/events', body);
+        store.set('admin.' + res.id, res.adminKey);
+        if (res.participant) store.set('me.' + res.id, res.participant);
+        store.set('name', draft.name.trim());
+        rememberEvent(res.id, draft.title, 'organizer');
+        const made = { ...draft, dayList };
+        draft = null;
+        renderCreated(res, made);
+      } catch (ex) {
+        fail(ex.message);
+        btn.disabled = false;
+        btn.textContent = 'Create event';
+      }
+    });
+  }
+
+  $('#back')?.addEventListener('click', () => history.back());
+}
+
+function renderCreated(res, made) {
   window.scrollTo(0, 0);
   history.replaceState({}, '', `/e/${res.id}/admin`);
-  const ev = { title: body.title.trim(), startDate: body.startDate, endDate: body.endDate };
+  $('#topbar-right').innerHTML = '<a href="/new" class="topbar-link" data-link>+ New event</a>';
+  const ev = { title: made.title, startDate: made.dayList[0], endDate: made.dayList[made.dayList.length - 1] };
   app.innerHTML = `
-    <section class="event-head"><p class="best-label">Event created</p><h1>${esc(ev.title)}</h1></section>
+    <section class="event-head"><p class="best-label">Event created</p><h1>${esc(ev.title)}</h1>
+      <p class="event-meta">${esc(daysSummary(made.dayList))}${made.isHost ? ', your free days' : ''}</p></section>
     <div class="card stack">
       <h2>1. Send the link to your group</h2>
-      <p class="muted small">Text it to your family or friends group chat. Anyone with the link can add their days.</p>
+      <p class="muted small">Text it to your family or friends group chat. Anyone with the link can mark which of ${made.isHost ? 'your' : 'these'} days work for them.</p>
       <div class="copy-row"><input type="text" readonly value="${esc(res.shareUrl)}" aria-label="Link for guests"></div>
       <div class="row"><button class="btn" id="share">Share link</button><button class="btn secondary" id="copy">Copy link</button></div>
     </div>
@@ -296,7 +540,8 @@ function renderCreated(res, body) {
       <div class="row"><button class="btn secondary" id="save-admin">Send it to myself</button><button class="btn ghost" id="copy-admin">Copy organizer link</button></div>
     </div>
     <div class="card stack" style="margin-top:16px">
-      <h2>3. Mark your own days</h2>
+      <h2>3. Watch the answers come in</h2>
+      <p class="muted small">${made.isHost ? 'Your days are already marked. You can add days or change your hours on the calendar any time.' : 'The calendar shows who can make each day, and the best day so far.'}</p>
       <div class="row"><a class="btn" href="/e/${esc(res.id)}" data-link>Open the calendar</a></div>
     </div>`;
   $('#share').addEventListener('click', () => share(inviteMessage(ev), res.shareUrl));
@@ -328,7 +573,7 @@ async function renderEvent(id) {
           <button class="btn secondary small" id="share">Share</button>
           ${isAdmin ? `<a class="btn small" href="/e/${esc(id)}/admin" data-link>Organizer tools</a>` : ''}
         </div></div>
-      <p class="event-meta">Organized by ${esc(ev.creatorName)} · ${esc(rangeText(ev))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''}</p>
+      <p class="event-meta">${ev.hostId != null ? 'Hosted' : 'Organized'} by ${esc(ev.creatorName)} · ${esc(rangeText(ev))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''}</p>
       ${ev.description ? `<p class="event-desc">${esc(ev.description)}</p>` : ''}
     </section>
     <div id="best"></div>
@@ -338,6 +583,7 @@ async function renderEvent(id) {
         <div class="card">
           <div class="legend">
             <span><i class="l-heat"></i>Fewer → more people free</span>
+            <span class="host-only hidden"><i class="l-add"></i>Not a choice yet</span>
             <span><i class="l-mine"></i>Works for you</span>
             <span><i class="l-best"></i>Best day</span>
           </div>
@@ -349,6 +595,9 @@ async function renderEvent(id) {
     </div>`;
 
   const total = () => s.data.participants.length;
+  /** The host's own days are the event's choices; they can add more on the calendar. */
+  const iAmHost = () => s.me != null && s.me.id === s.data.event.hostId;
+  const hostTag = (p) => (p.id === s.data.event.hostId ? ' <span class="pill host">Host</span>' : '');
   const myDays = () => s.data.participants.find((p) => p.id === s.me?.id)?.days ?? {};
   const freeOn = (date) => s.data.participants.filter((p) => date in p.days);
   const slotOn = (date) => s.data.best.slots?.[date];
@@ -408,7 +657,8 @@ async function renderEvent(id) {
       return;
     }
     const suggested = store.get('name', '');
-    const names = [...s.data.participants].map((p) => p.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    // The host's days set everyone's choices, so only the organizer's devices can pick the host's name.
+    const names = s.data.participants.filter((p) => isAdmin || p.id !== s.data.event.hostId).map((p) => p.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
     const match = names.find((n) => n.toLowerCase() === suggested.toLowerCase());
     const hasList = names.length > 0;
     el.innerHTML = `<div class="card join">
@@ -446,7 +696,7 @@ async function renderEvent(id) {
         if (existing && !confirm(`Someone named “${existing}” has already answered. Is that you?\n\nOK: continue as ${existing}\nCancel: go back and add something to tell you apart (like a last name)`)) return;
       }
       try {
-        const { participant } = await api('POST', `/api/events/${id}/join`, { name });
+        const { participant } = await api('POST', `/api/events/${id}/join`, { name }, adminHeaders(id));
         s.me = participant;
         store.set('me.' + id, participant);
         store.set('name', participant.name);
@@ -458,6 +708,7 @@ async function renderEvent(id) {
 
   function drawCalendar() {
     const { dates, best, event: e } = s.data;
+    $('.host-only')?.classList.toggle('hidden', !iAmHost());
     const counts = Object.fromEntries(dates.map((d) => [d, 0]));
     for (const p of s.data.participants) for (const d of Object.keys(p.days)) if (d in counts) counts[d]++;
     const mine = myDays();
@@ -479,7 +730,13 @@ async function renderEvent(id) {
       for (let d = 1; d <= daysIn; d++) {
         let cells = '';
         const iso = new Date(Date.UTC(y, mo, d)).toISOString().slice(0, 10);
-        if (!(iso in counts)) { cellList.push({ html: `<div class="day out" aria-hidden="true"><span class="num">${d}</span></div>`, inRange: false }); continue; }
+        if (!(iso in counts)) {
+          // The host can tap any upcoming day to add it as a choice.
+          cellList.push(iAmHost() && iso >= todayIso()
+            ? { html: `<button type="button" class="day addable" data-date="${iso}" aria-label="${esc(fmtLong(iso))}: not a choice yet. Tap to add it."><span class="num">${d}</span></button>`, inRange: true }
+            : { html: `<div class="day out" aria-hidden="true"><span class="num">${d}</span></div>`, inRange: false });
+          continue;
+        }
         const c = counts[iso];
         const ratio = t ? c / t : 0;
         const alpha = c ? 0.1 + ratio * 0.7 : 0;
@@ -509,7 +766,9 @@ async function renderEvent(id) {
     el.classList.toggle('open', Boolean(d));
     document.body.classList.toggle('sheet-open', Boolean(d));
     if (!d) {
-      el.innerHTML = `<p class="panel-empty">${s.me ? 'Tap a day on the calendar to mark it. A marked day means all day; you can narrow it to certain hours, and see who else is free.' : 'Tap any day to see who can make it.'}</p>`;
+      el.innerHTML = `<p class="panel-empty">${iAmHost()
+        ? 'You’re the host: your days are the only days guests can choose. Tap a faded day to add it, tap one of your days to set hours, or tap it again to remove it.'
+        : s.me ? 'Tap a day on the calendar to mark it. A marked day means all day; you can narrow it to certain hours, and see who else is free.' : 'Tap any day to see who can make it.'}</p>`;
       return;
     }
     const free = freeOn(d);
@@ -526,7 +785,8 @@ async function renderEvent(id) {
       </div>
       ${s.me ? `
         <div style="margin-top:14px">
-          <button class="toggle-avail ${on ? 'on' : ''}" id="ptoggle" aria-pressed="${on}"><span class="box"></span>${on ? 'This day works for me' : 'Mark this day as working for me'}</button>
+          <button class="toggle-avail ${on ? 'on' : ''}" id="ptoggle" aria-pressed="${on}"><span class="box"></span>${iAmHost()
+            ? (on ? 'I can host this day' : 'Add this day as a choice') : (on ? 'This day works for me' : 'Mark this day as working for me')}</button>
           ${on ? `${hoursControl(mine[d])}
             <div class="field" style="margin-top:14px"><label for="pnote">Any details? <span class="hint">optional</span></label>
             <input type="text" id="pnote" maxlength="200" placeholder="e.g. bringing the kids" value="${esc(mine[d].note)}">
@@ -536,7 +796,7 @@ async function renderEvent(id) {
         ${overlapNote(d, free)}
         <h3 style="margin-bottom:6px">Free (${free.length})</h3>
         ${free.length ? `<ul class="people">${free.map((p) => `<li>${avatar(p.name)}<div class="who-free">
-          <div class="who-line"><span>${esc(p.name)}${p.id === s.me?.id ? ' <span class="faint">(you)</span>' : ''}</span>${anyHours ? `<span class="faint small">${esc(hoursText(p.days[d]))}</span>` : ''}</div>
+          <div class="who-line"><span>${esc(p.name)}${p.id === s.me?.id ? ' <span class="faint">(you)</span>' : ''}${hostTag(p)}</span>${anyHours ? `<span class="faint small">${esc(hoursText(p.days[d]))}</span>` : ''}</div>
           ${anyHours ? hoursBar(p.days[d]) : ''}
           ${p.days[d].note ? `<div class="note">“${esc(p.days[d].note)}”</div>` : ''}</div></li>`).join('')}</ul>` : '<p class="faint small">No one yet.</p>'}
         ${notFree.length ? `<h3 style="margin:14px 0 6px">Can't make it (${notFree.length})</h3>
@@ -557,25 +817,6 @@ async function renderEvent(id) {
     }
   }
 
-  /** "All day | Only some hours", and when some: presets and a from/to slider. */
-  function hoursControl(day) {
-    const some = hasHours(day);
-    const from = some ? Math.max(day.start, SLIDER_MIN) : 16 * 60, to = some ? day.end : DAY_END;
-    return `<div class="seg" role="group" aria-label="Which hours">
-        <button type="button" data-mode="all" class="${some ? '' : 'on'}" aria-pressed="${!some}">All day</button>
-        <button type="button" data-mode="some" class="${some ? 'on' : ''}" aria-pressed="${some}">Only some hours</button></div>
-      ${some ? `<div class="hours">
-        <div class="chips">${HOUR_PRESETS.map(([name, a, b]) => `<button type="button" class="chip ${a === from && b === to ? 'on' : ''}" data-from="${a}" data-to="${b}">${name}</button>`).join('')}</div>
-        <div class="hours-range" style="--from:${(from - SLIDER_MIN) / (DAY_END - SLIDER_MIN)};--to:${(to - SLIDER_MIN) / (DAY_END - SLIDER_MIN)}">
-          <div class="track"></div><div class="fill"></div>
-          <input type="range" id="hfrom" min="${SLIDER_MIN}" max="${DAY_END}" step="30" value="${from}" aria-label="Free from">
-          <input type="range" id="hto" min="${SLIDER_MIN}" max="${DAY_END}" step="30" value="${to}" aria-label="Free until">
-        </div>
-        <div class="ticks" aria-hidden="true"><span>6a</span><span>9a</span><span>noon</span><span>3p</span><span>6p</span><span>9p</span><span>late</span></div>
-        <div class="hours-label" id="hlabel">${esc(fmtTime(from))} to ${esc(fmtTime(to))}</div>
-      </div>` : ''}`;
-  }
-
   /** The best overlap on this day, from the server's best-time calculation. */
   function overlapNote(d, free) {
     const slot = slotOn(d);
@@ -586,41 +827,14 @@ async function renderEvent(id) {
   }
 
   function wireHours(d) {
-    $$('.seg button').forEach((b) => b.addEventListener('click', () => {
-      const some = b.dataset.mode === 'some';
-      if (some === hasHours(myDays()[d])) return;
-      saveHours(d, some ? 16 * 60 : null, some ? DAY_END : null);
-    }));
-    $$('.hours .chip').forEach((b) => b.addEventListener('click', () => saveHours(d, Number(b.dataset.from), Number(b.dataset.to))));
-    const from = $('#hfrom'), to = $('#hto');
-    if (!from) return;
-    const wrap = $('.hours-range');
-    const show = (moved) => {
-      let a = Number(from.value), b = Number(to.value);
-      // Keep at least half an hour between the two ends: push the other one along.
-      if (b - a < 30) {
-        if (moved === from) { a = Math.min(a, DAY_END - 30); b = a + 30; } else { b = Math.max(b, SLIDER_MIN + 30); a = b - 30; }
-        from.value = a; to.value = b;
-      }
-      wrap.style.setProperty('--from', (a - SLIDER_MIN) / (DAY_END - SLIDER_MIN));
-      wrap.style.setProperty('--to', (b - SLIDER_MIN) / (DAY_END - SLIDER_MIN));
-      // When both ends are near the right, the "from" handle must be on top to be grabbable.
-      from.style.zIndex = a > DAY_END - 120 ? 3 : 1;
-      $('#hlabel').textContent = `${fmtTime(a)} to ${fmtTime(b)}`;
-      $$('.hours .chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.from) === a && Number(c.dataset.to) === b));
-    };
-    for (const el of [from, to]) {
-      el.addEventListener('input', () => show(el));
-      el.addEventListener('change', () => saveHours(d, Number(from.value), Number(to.value)));
-    }
-    show(null);
+    wireHoursControl($('#panel'), () => myDays()[d], (a, b) => saveHours(d, a, b));
   }
 
   function drawResponders() {
     const people = s.data.participants;
     $('#responders').innerHTML = `
       <div class="card-title"><h2>Who's responded</h2><span class="faint small">${people.length}</span></div>
-      ${people.length ? `<div class="responders">${people.map((p) => `<span class="responder">${avatar(p.name)}${esc(p.name)} <span class="faint">${Object.keys(p.days).length}</span></span>`).join('')}</div>`
+      ${people.length ? `<div class="responders">${people.map((p) => `<span class="responder">${avatar(p.name)}${esc(p.name)}${p.id === s.data.event.hostId ? ' <span class="faint">(host)</span>' : ''} <span class="faint">${Object.keys(p.days).length}</span></span>`).join('')}</div>`
         : '<p class="faint small">No one yet.</p>'}
       <p class="faint small" style="margin-top:12px">Missing someone? Tap <b>Share</b> to send them the link.</p>`;
   }
@@ -636,6 +850,10 @@ async function renderEvent(id) {
 
   const authHeaders = () => ({ 'X-Participant-Token': s.me.token });
   async function setDay(date, on, note = '') {
+    if (!on && iAmHost()) {
+      const others = freeOn(date).filter((p) => p.id !== s.me.id).length;
+      if (others && !confirm(`Remove ${fmtLong(date)} as a choice? ${plural(others, 'person has', 'people have')} picked it; their answers for it will be hidden.`)) return;
+    }
     const url = `/api/events/${id}/participants/${s.me.id}/days/${date}`;
     // Optimistic update so taps feel instant.
     const me = s.data.participants.find((p) => p.id === s.me.id);
@@ -692,6 +910,7 @@ async function renderEvent(id) {
     const b = e.target.closest('button.day');
     if (!b) return;
     const d = b.dataset.date;
+    if (b.classList.contains('addable')) { s.selected = d; setDay(d, true); return; }
     if (!s.me) {
       select(d);
       if (!s.selected) return;
@@ -756,7 +975,7 @@ async function renderAdmin(id) {
     <section class="event-head">
       <p class="best-label">Organizer</p>
       <div class="row"><h1 style="flex:1;min-width:0">${esc(ev.title)}</h1><a class="btn secondary small" href="/e/${esc(id)}" data-link>Open calendar</a></div>
-      <p class="event-meta">${esc(rangeText(ev))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''} · ${plural(total, 'response')}</p>
+      <p class="event-meta">${esc(daysSummary(d.dates))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''} · ${plural(total, 'response')}</p>
     </section>
     <div class="admin-grid">
       ${ev.finalDate ? `
@@ -821,16 +1040,22 @@ async function renderAdmin(id) {
       </section>
 
       <section class="card stack">
+        <h2>${ev.hostId != null ? 'Your days' : 'Possible days'}</h2>
+        <p class="muted small">${ev.hostId != null
+          ? 'You’re hosting, so your free days are the only days guests can choose. Days added here count as free all day; set hours on the calendar.'
+          : 'Guests can only choose from these days.'} Removing a day hides any answers for it; adding it back brings them back.</p>
+        <div id="dpick"></div>
+        <p class="wiz-summary" id="dsum"></p>
+        <div class="row"><button type="button" class="btn secondary" id="dsave" disabled>Save days</button></div>
+        <p class="error" id="derr"></p>
+      </section>
+
+      <section class="card stack">
         <h2>Edit event details</h2>
         <form id="edit" class="stack">
           <div class="field"><label for="e-title">Name</label><input type="text" id="e-title" maxlength="120" value="${esc(ev.title)}" required></div>
-          <div class="grid-2 collapse">
-            <div class="field" style="margin:0"><label for="e-start">Earliest date</label><input type="date" id="e-start" value="${ev.startDate}" required></div>
-            <div class="field" style="margin:0"><label for="e-end">Latest date</label><input type="date" id="e-end" value="${ev.endDate}" required></div>
-          </div>
           <div class="field"><label for="e-dur">About how long?</label><select id="e-dur">${durationOptions(ev.durationMin)}</select></div>
           <div class="field"><label for="e-desc">Details</label><textarea id="e-desc" maxlength="2000">${esc(ev.description)}</textarea></div>
-          <p class="faint small">Shrinking the range hides answers for days outside it; widening it again brings them back.</p>
           <div class="row"><button class="btn secondary">Save changes</button></div>
           <p class="error" id="e-err"></p>
         </form>
@@ -854,12 +1079,36 @@ async function renderAdmin(id) {
     e.preventDefault();
     try {
       await api('PATCH', `/api/events/${id}`, {
-        title: $('#e-title').value, description: $('#e-desc').value, startDate: $('#e-start').value, endDate: $('#e-end').value,
+        title: $('#e-title').value, description: $('#e-desc').value,
         durationMin: $('#e-dur').value ? Number($('#e-dur').value) : null,
       }, hdr);
       toast('Event updated');
       renderAdmin(id);
     } catch (ex) { $('#e-err').textContent = ex.message; }
+  });
+
+  // The possible days: pick on a calendar, then save.
+  const picked = Object.fromEntries(d.dates.map((x) => [x, { start: null, end: null }]));
+  const firstUpcoming = d.dates.find((x) => x >= todayIso());
+  let pickMonth = (firstUpcoming || todayIso()).slice(0, 7);
+  const drawDays = () => {
+    mountPicker($('#dpick'), {
+      month: pickMonth, days: picked, focus: null,
+      onMonth: (m) => { pickMonth = m; drawDays(); },
+      onTap: (x) => { x in picked ? delete picked[x] : (picked[x] = { start: null, end: null }); drawDays(); },
+    });
+    const list = Object.keys(picked).sort();
+    $('#dsum').textContent = daysSummary(list);
+    $('#dsave').disabled = !list.length || list.join() === d.dates.join();
+  };
+  drawDays();
+  $('#dsave').addEventListener('click', async () => {
+    $('#derr').textContent = '';
+    try {
+      await api('PATCH', `/api/events/${id}`, { dates: Object.keys(picked).sort() }, hdr);
+      toast('Days saved');
+      renderAdmin(id);
+    } catch (ex) { $('#derr').textContent = ex.message; }
   });
 
   // Picking a date fills in the best start time for it.
