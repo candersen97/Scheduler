@@ -232,7 +232,7 @@ async function share(text, url) {
 }
 
 const inviteMessage = (ev, dates) =>
-  `Help pick a day for ${ev.title}! Tap the days you're free (${choicesText(dates.length)}). No sign-up, just your name:`;
+  `Help pick a day for ${ev.title}! Tap the days you're free (${choicesText(dates.length)}).`;
 
 const finalText = (ev) => `${fmtLong(ev.finalDate)}${ev.finalTime != null ? ` at ${fmtTime(ev.finalTime)}` : ''}`;
 function announcement(ev) {

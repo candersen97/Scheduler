@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tx } from './db.js';
@@ -8,6 +9,9 @@ import { computeBest, daysBetween, DAY_MINUTES, isValidDate, isValidTime, STEP }
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MAX_RANGE_DAYS = 366;
 const MAX_DAYS = 120; // possible days on one event
+
+const INDEX_HTML = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const randomId = (bytes) => crypto.randomBytes(bytes).toString('base64url');
 const clean = (s, max) => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
@@ -328,7 +332,21 @@ export function createApp({ db, env = process.env }) {
   // ---------- front end ----------
   // maxAge 0: browsers re-check (cheaply, via ETag) so updates show up straight away.
   app.use(express.static(PUBLIC_DIR, { index: false, maxAge: 0 }));
-  app.get(['/', '/new', '/e/:id', '/e/:id/admin'], (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
+  // The same page every time, plus the tags Messages, WhatsApp and others use to draw a link preview.
+  const page = (title, description) => (req, res) => {
+    const ev = req.params.id ? q.event.get(req.params.id) : null;
+    const tags = {
+      'og:title': title(ev), 'og:description': description, 'og:type': 'website', 'og:site_name': 'Gather',
+      'og:image': `${baseUrl(req)}/share.png`, 'og:image:width': 1200, 'og:image:height': 630, 'og:image:alt': 'Gather',
+      'twitter:card': 'summary_large_image',
+    };
+    const html = Object.entries(tags).map(([k, v]) => `<meta property="${k}" content="${escHtml(v)}">`).join('\n  ');
+    res.set('Cache-Control', 'public, max-age=0').type('html').send(INDEX_HTML.replace('<!--preview-->', () => html));
+  };
+  const tagline = 'Gather: find the day that works';
+  app.get(['/', '/new'], page(() => tagline, 'Everyone taps the days they\'re free, and Gather finds the best one.'));
+  app.get('/e/:id', page((ev) => ev?.title ?? tagline, "Tap the days you're free."));
+  app.get('/e/:id/admin', page((ev) => (ev ? `${ev.title} (organizer link)` : tagline), 'Private link for managing this event.'));
   // Old sign-in and circle links from the previous version land on the home page.
   app.get(['/signin', '/c/:cid', '/c/:cid/new'], (req, res) => res.redirect('/'));
 

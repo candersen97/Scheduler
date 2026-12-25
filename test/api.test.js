@@ -238,6 +238,16 @@ test('locking in a date, reopening, and deleting', async () => {
   assert.equal((await call('GET', `/api/events/${ev.id}`)).status, 404);
 });
 
+test('shared links carry a preview with the event name and picture', async () => {
+  const ev = await newEvent({ title: 'Mom & Dad\'s "50th" <b>$&' });
+  const html = await (await fetch(`${base}/e/${ev.id}`)).text();
+  assert.match(html, /<meta property="og:title" content="Mom &#38; Dad&#39;s &#34;50th&#34; &#60;b&#62;\$&#38;">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/gather\.test\/share\.png">/);
+  assert.equal(html.includes(ev.adminKey), false);
+  assert.equal((await fetch(`${base}/share.png`)).headers.get('content-type'), 'image/png');
+  assert.match(await (await fetch(`${base}/e/gone`)).text(), /og:title" content="Gather: find the day/);
+});
+
 test('creating events is rate limited per address', async () => {
   let status = 201;
   for (let i = 0; i < 25 && status === 201; i++) {
