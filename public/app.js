@@ -73,12 +73,8 @@ const fmtLong = (iso) => fmt(iso, { weekday: 'long', month: 'long', day: 'numeri
 const fmtMed = (iso) => fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' });
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-function rangeText(ev) {
-  const sameYear = ev.startDate.slice(0, 4) === ev.endDate.slice(0, 4);
-  const a = fmt(ev.startDate, { month: 'short', day: 'numeric', year: sameYear ? undefined : 'numeric' });
-  const b = fmt(ev.endDate, { month: 'short', day: 'numeric', year: 'numeric' });
-  return ev.startDate === ev.endDate ? b : `${a} – ${b}`;
-}
+/** "3 days to choose from". A first-to-last range would wrongly suggest the days in between. */
+const choicesText = (n) => `${plural(n, 'day')} to choose from`;
 
 function todayIso() {
   const d = new Date();
@@ -222,13 +218,6 @@ function mountPicker(el, opts) {
   $$('button.day', el).forEach((b) => b.addEventListener('click', () => opts.onTap(b.dataset.date)));
 }
 
-/** "6 days · Dec 20 – Jan 3" */
-function daysSummary(list) {
-  if (!list.length) return 'No days picked yet';
-  const sorted = [...list].sort();
-  return `${plural(sorted.length, 'day')} · ${rangeText({ startDate: sorted[0], endDate: sorted[sorted.length - 1] })}`;
-}
-
 async function copy(text, done = 'Copied') {
   try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Copy this:', text); }
 }
@@ -242,8 +231,8 @@ async function share(text, url) {
   await copy(url ? `${text}\n${url}` : text, 'Copied. Paste it into your group text.');
 }
 
-const inviteMessage = (ev) =>
-  `Help pick a day for ${ev.title}! Tap the days you're free (${rangeText(ev)}). No sign-up, just your name:`;
+const inviteMessage = (ev, dates) =>
+  `Help pick a day for ${ev.title}! Tap the days you're free (${choicesText(dates.length)}). No sign-up, just your name:`;
 
 const finalText = (ev) => `${fmtLong(ev.finalDate)}${ev.finalTime != null ? ` at ${fmtTime(ev.finalTime)}` : ''}`;
 function announcement(ev) {
@@ -447,7 +436,8 @@ function renderWizard() {
           draw();
         },
       });
-      $('#summary').textContent = daysSummary(Object.keys(draft.days));
+      const n = Object.keys(draft.days).length;
+      $('#summary').textContent = n ? `${plural(n, 'day')} picked` : 'No days picked yet';
       const box = $('#dayhours');
       if (!box) return;
       const d = draft.focus;
@@ -523,10 +513,10 @@ function renderCreated(res, made) {
   window.scrollTo(0, 0);
   history.replaceState({}, '', `/e/${res.id}/admin`);
   $('#topbar-right').innerHTML = '<a href="/new" class="topbar-link" data-link>+ New event</a>';
-  const ev = { title: made.title, startDate: made.dayList[0], endDate: made.dayList[made.dayList.length - 1] };
+  const ev = { title: made.title };
   app.innerHTML = `
     <section class="event-head"><p class="best-label">Event created</p><h1>${esc(ev.title)}</h1>
-      <p class="event-meta">${esc(daysSummary(made.dayList))}${made.isHost ? ', your free days' : ''}</p></section>
+      <p class="event-meta">${esc(choicesText(made.dayList.length))}</p></section>
     <div class="card stack">
       <h2>1. Send the link to your group</h2>
       <p class="muted small">Text it to your family or friends group chat. Anyone with the link can mark which of ${made.isHost ? 'your' : 'these'} days work for them.</p>
@@ -543,7 +533,7 @@ function renderCreated(res, made) {
       <p class="muted small">${made.isHost ? 'Your days are already marked. You can add days or change your hours on the calendar any time.' : 'The calendar shows who can make each day, and the best day so far.'}</p>
       <div class="row"><a class="btn" href="/e/${esc(res.id)}" data-link>Open the calendar</a></div>
     </div>`;
-  $('#share').addEventListener('click', () => share(inviteMessage(ev), res.shareUrl));
+  $('#share').addEventListener('click', () => share(inviteMessage(ev, made.dayList), res.shareUrl));
   $('#copy').addEventListener('click', () => copy(res.shareUrl, 'Link copied'));
   $('#save-admin').addEventListener('click', () => share(`Organizer link for ${ev.title} (keep this private):`, res.adminUrl));
   $('#copy-admin').addEventListener('click', () => copy(res.adminUrl, 'Organizer link copied'));
@@ -572,7 +562,7 @@ async function renderEvent(id) {
           <button class="btn secondary small" id="share">Share</button>
           ${isAdmin ? `<a class="btn small" href="/e/${esc(id)}/admin" data-link>Organizer tools</a>` : ''}
         </div></div>
-      <p class="event-meta">${ev.hostId != null ? 'Hosted' : 'Organized'} by ${esc(ev.creatorName)} · ${esc(rangeText(ev))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''}</p>
+      <p class="event-meta">${ev.hostId != null ? 'Hosted' : 'Organized'} by ${esc(ev.creatorName)} · <span id="nchoices"></span>${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''}</p>
       ${ev.description ? `<p class="event-desc">${esc(ev.description)}</p>` : ''}
     </section>
     <div id="best"></div>
@@ -707,6 +697,7 @@ async function renderEvent(id) {
 
   function drawCalendar() {
     const { dates, best, event: e } = s.data;
+    $('#nchoices').textContent = choicesText(dates.length);
     $('.host-only')?.classList.toggle('hidden', !iAmHost());
     const counts = Object.fromEntries(dates.map((d) => [d, 0]));
     for (const p of s.data.participants) for (const d of Object.keys(p.days)) if (d in counts) counts[d]++;
@@ -924,7 +915,7 @@ async function renderEvent(id) {
   document.addEventListener('keydown', onKey);
   function onKey(e) { if (e.key === 'Escape' && s.selected) select(null); }
 
-  $('#share').addEventListener('click', () => share(inviteMessage(s.data.event), s.data.shareUrl));
+  $('#share').addEventListener('click', () => share(inviteMessage(s.data.event, s.data.dates), s.data.shareUrl));
   drawAll();
 
   const poll = setInterval(() => { if (!document.hidden) refresh(); }, 15000);
@@ -974,7 +965,7 @@ async function renderAdmin(id) {
     <section class="event-head">
       <p class="best-label">Organizer</p>
       <div class="row"><h1 style="flex:1;min-width:0">${esc(ev.title)}</h1><a class="btn secondary small" href="/e/${esc(id)}" data-link>Open calendar</a></div>
-      <p class="event-meta">${esc(daysSummary(d.dates))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''} · ${plural(total, 'response')}</p>
+      <p class="event-meta">${esc(choicesText(d.dates.length))}${ev.durationMin ? ` · ${esc(durationText(ev.durationMin))}` : ''} · ${plural(total, 'response')}</p>
     </section>
     <div class="admin-grid">
       ${ev.finalDate ? `
@@ -1067,7 +1058,7 @@ async function renderAdmin(id) {
       </section>
     </div>`;
 
-  $('#share').addEventListener('click', () => share(inviteMessage(ev), d.shareUrl));
+  $('#share').addEventListener('click', () => share(inviteMessage(ev, d.dates), d.shareUrl));
   $('#copy').addEventListener('click', () => copy(d.shareUrl, 'Link copied'));
   $('#save-admin').addEventListener('click', () => share(`Organizer link for ${ev.title} (keep this private):`, d.adminUrl));
   $('#copy-admin').addEventListener('click', () => copy(d.adminUrl, 'Organizer link copied'));
@@ -1097,7 +1088,7 @@ async function renderAdmin(id) {
       onTap: (x) => { x in picked ? delete picked[x] : (picked[x] = { start: null, end: null }); drawDays(); },
     });
     const list = Object.keys(picked).sort();
-    $('#dsum').textContent = daysSummary(list);
+    $('#dsum').textContent = list.length ? `${plural(list.length, 'day')} picked` : 'No days picked yet';
     $('#dsave').disabled = !list.length || list.join() === d.dates.join();
   };
   drawDays();
