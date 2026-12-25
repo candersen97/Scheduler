@@ -479,13 +479,12 @@ function renderWizard() {
 
   if (step === 5) {
     const dayList = Object.keys(draft.days).sort();
-    const withHours = dayList.filter((d) => hasHours(draft.days[d])).length;
     app.innerHTML = shell('Anything guests should know?', 'Optional: where, what to bring, who’s invited.',
       `<textarea id="desc" maxlength="2000" placeholder="Potluck at Grandma's. Bring a dish!" aria-label="Details">${esc(draft.description)}</textarea>
        <dl class="review">
          <div><dt>Event</dt><dd>${esc(draft.title)} <button type="button" class="link-btn small" data-edit="1">Change</button></dd></div>
          <div><dt>${host ? 'Host' : 'Set up by'}</dt><dd>${esc(draft.name)} <button type="button" class="link-btn small" data-edit="2">Change</button></dd></div>
-         <div><dt>${host ? 'Your days' : 'Possible days'}</dt><dd>${esc(daysSummary(dayList))}${withHours ? ` <span class="faint">(${withHours} with set hours)</span>` : ''} <button type="button" class="link-btn small" data-edit="3">Change</button></dd></div>
+         <div><dt>${host ? 'Your days' : 'Possible days'}</dt><dd><ul class="review-days">${dayList.map((d) => `<li><span>${esc(fmtMed(d))}</span>${host ? `<span class="muted">${esc(hoursText(draft.days[d]))}</span>` : ''}</li>`).join('')}</ul><button type="button" class="link-btn small" data-edit="3">Change</button></dd></div>
          <div><dt>How long</dt><dd>${draft.durationMin ? esc(durationText(draft.durationMin)) : 'Not set'} <button type="button" class="link-btn small" data-edit="4">Change</button></dd></div>
        </dl>`, 'Create event');
     $('#desc').addEventListener('input', (e) => { draft.description = e.target.value; });

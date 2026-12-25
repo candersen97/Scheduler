@@ -400,3 +400,5 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .day.addable { background: transparent; border: 1px dashed var(--line-strong); color: var(--faint); }
 .legend .l-add { background: transparent; border: 1px dashed var(--line-strong); }
 .pill.host { background: var(--brand-soft); color: var(--brand-ink); }
+.review-days { list-style: none; margin: 0 0 4px; padding: 0; }
+.review-days li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 2px 0; }
