@@ -258,6 +258,7 @@ function route() {
   cleanup = () => {};
   window.scrollTo(0, 0);
   const path = location.pathname;
+  document.body.classList.toggle('is-home', path === '/');
   $('#topbar-right').innerHTML = path === '/' || path === '/new' ? '' : '<a href="/new" class="topbar-link" data-link>+ New event</a>';
   let m;
   if ((m = path.match(/^\/e\/([\w-]+)\/admin\/?$/))) return renderAdmin(m[1]);
@@ -321,7 +322,8 @@ const newDraft = (title = '') => ({ title, name: store.get('name', ''), isHost: 
 const STEPS_TOTAL = 5;
 
 function renderHome() {
-  app.innerHTML = `
+  app.innerHTML = `<div class="home">
+    <div class="tiles" aria-hidden="true"></div>
     <section class="hero">
       <h1>Find the day that works for everyone.</h1>
       <p>Create an event, text the link to your family or friends, and everyone taps the days they're free. No accounts, no apps. Gather finds the earliest day the most people can make it.</p>
@@ -333,7 +335,7 @@ function renderHome() {
         <input id="title" type="text" maxlength="120" placeholder="Family Christmas get-together" enterkeyhint="next"></div>
       <button class="btn block">Next</button>
       <p class="error" id="start-err"></p>
-    </form>`;
+    </form></div>`;
   wireMyEvents();
   $('#start').addEventListener('submit', (e) => {
     e.preventDefault();

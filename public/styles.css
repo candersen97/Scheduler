@@ -1,13 +1,19 @@
+@font-face {
+  font-family: "Bricolage Grotesque"; font-weight: 200 800; font-display: swap;
+  src: url("/fonts/bricolage-grotesque.woff2") format("woff2");
+}
+
 :root {
   /* Sage theme, built from the logo color #8dc8bb: one family of greens plus a warm gold. */
-  --bg: #f3f7f6;
+  --bg: #ffffff;               /* one white canvas: no header strip or bands */
+  --tint: #f1f8f6;             /* cards: a soft fill instead of a border and shadow */
   --surface: #ffffff;
-  --surface-2: #f7faf9;
-  --line: #dce8e5;
+  --surface-2: #f3f9f7;
+  --line: #dbe9e5;
   --line-strong: #c2d6d1;
   --text: #1e3330;             /* deep green-black */
   --muted: #52665f;
-  --faint: #7b8f8a;
+  --faint: #647772;
   --logo: #8dc8bb;             /* the logo */
   --brand: #2f6b61;            /* buttons and links: the logo sage, deepened so white text reads clearly */
   --brand-ink: #24544c;
@@ -18,15 +24,15 @@
   --gold-soft: #fbf3e0;
   --gold-line: #ead39b;
   --gold-ink: #7a5a14;
-  --hover: #edf4f2;
+  --hover: #dfedea;
   --out: #bfcfcb;
   --mine: #1f3d38;             /* "works for you": deep green, darker than any shading so it always stands out */
   --mine-soft: #e3ece9;
   --selected: #2f6b61;         /* outline around the day you're looking at */
   --danger: #b4443a;
-  --radius: 14px;
-  --shadow: 0 1px 2px rgba(45, 33, 27, .05), 0 6px 24px rgba(45, 33, 27, .06);
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --radius: 18px;
+  --shadow: none;
+  --font: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color-scheme: light;
 }
 
@@ -37,12 +43,14 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 16px/1.5 var(--font);
+  letter-spacing: .008em;
   -webkit-font-smoothing: antialiased;
   padding-bottom: env(safe-area-inset-bottom);
 }
 a { color: var(--brand); }
 button, input, textarea, select { font: inherit; color: inherit; }
-h1, h2, h3 { line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+h1, h2, h3 { line-height: 1.2; margin: 0; letter-spacing: -0.015em; text-wrap: balance; }
+h1 { letter-spacing: -0.028em; }
 h1 { font-size: 1.6rem; }
 h2 { font-size: 1.15rem; }
 h3 { font-size: 1rem; }
@@ -57,13 +65,8 @@ p { margin: 0; }
 .hidden { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- top bar: the wood sign ---------- */
-.topbar-band {
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-  box-shadow: 0 1px 0 rgba(30, 51, 48, .02), 0 4px 18px rgba(30, 51, 48, .04);
-  margin-bottom: 18px;
-}
+/* ---------- top: the logo sits straight on the page ---------- */
+.topbar-band { margin-bottom: 14px; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 16px 6px; padding-top: max(8px, env(safe-area-inset-top));
@@ -82,8 +85,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 16px 120px; }
 
 /* ---------- cards & controls ---------- */
 .card {
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 20px; box-shadow: var(--shadow);
+  background: var(--tint); border-radius: var(--radius); padding: 20px;
 }
 .card + .card { margin-top: 16px; }
 .card-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
@@ -91,7 +93,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 16px 120px; }
 label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
 .hint { font-weight: 400; color: var(--faint); }
 input[type=text], input[type=email], input[type=date], input[type=password], input[type=search], textarea, select {
-  width: 100%; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+  width: 100%; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px;
   background: var(--surface); font-size: 16px; /* 16px stops iOS zooming on focus */
   transition: border-color .15s, box-shadow .15s;
 }
@@ -111,7 +113,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 12px 18px; min-height: 46px; border-radius: 10px; border: 1px solid transparent;
+  padding: 12px 18px; min-height: 46px; border-radius: 12px; border: 1px solid transparent;
   background: var(--brand); color: #fff; font-weight: 600; cursor: pointer; text-decoration: none;
   transition: background .15s, transform .05s;
 }
@@ -134,19 +136,37 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .pill.pill-best { background: var(--gold-soft); border-color: var(--gold-line); color: var(--gold-ink); }
 
 .error { color: var(--danger); font-size: .9rem; }
-.notice { padding: 12px 14px; border-radius: 10px; background: var(--gold-soft); border: 1px solid var(--gold-line); color: var(--gold-ink); font-size: .9rem; }
+.notice { padding: 12px 14px; border-radius: 12px; background: var(--gold-soft); border: 1px solid var(--gold-line); color: var(--gold-ink); font-size: .9rem; }
 
 /* ---------- home ---------- */
-.hero { padding: 8px 0 22px; }
-.hero h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); max-width: 18ch; }
-.hero p { margin-top: 10px; color: var(--muted); max-width: 52ch; font-size: 1.05rem; }
+/* The tiles are a calendar in miniature: shades of sage, and one gold day that works. */
+.tiles { background: url("/tiles-wide.svg") center / contain no-repeat; aspect-ratio: 680 / 200; margin: 0 -4px 26px; }
+.hero { padding: 0 0 26px; }
+.hero h1 { font-size: clamp(2.35rem, 5.4vw, 4.2rem); line-height: 1.03; }
+.hero p { margin-top: 16px; color: var(--muted); max-width: 52ch; font-size: 1.08rem; text-wrap: pretty; }
+@media (max-width: 899px) {
+  .is-home .topbar { justify-content: center; padding-top: max(26px, env(safe-area-inset-top)); }
+  .is-home .brand img { height: 104px; }
+  .is-home .topbar-right { display: none; }
+  .hero { text-align: center; }
+  .hero p { margin-left: auto; margin-right: auto; }
+  .tiles { max-width: 560px; margin-left: auto; margin-right: auto; }
+  .home > .card { max-width: 560px; margin-left: auto; margin-right: auto; }
+}
+@media (min-width: 900px) {
+  .home { display: grid; grid-template-rows: auto auto 1fr; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 72px; align-items: start; padding-top: 30px; }
+  .home > * { grid-column: 1; }
+  .home > .tiles { grid-column: 2; grid-row: 1 / span 3; background-image: url("/tiles.svg"); aspect-ratio: 1; margin: 6px 0 0; }
+  .topbar { padding-top: 20px; }
+  .is-home .brand img { height: 92px; }
+}
 .my-event { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); }
 .my-event:first-child { border-top: none; }
 .my-event a { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; text-decoration: none; color: var(--text); }
 .my-event a span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .my-event .link-btn { padding: 8px 0; font-weight: 500; }
 
-.join select { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); font-size: 16px; }
+.join select { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); font-size: 16px; }
 .join form { flex-wrap: wrap; }
 .join form input:not(.hidden) { flex-basis: 100%; }
 @media (min-width: 600px) { .join form input:not(.hidden) { flex-basis: auto; } }
@@ -157,9 +177,9 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .event-meta { margin-top: 6px; color: var(--muted); }
 .event-desc { margin-top: 10px; white-space: pre-wrap; max-width: 65ch; }
 
-.best { border-radius: var(--radius); padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.best.all { background: var(--brand-soft); border-color: var(--brand-line); }
-.best.final { background: var(--brand); color: #fff; border-color: var(--brand); }
+.best { border-radius: var(--radius); padding: 18px 20px; background: var(--tint); }
+.best.all { background: #d8ebe6; }
+.best.final { background: var(--brand); color: #fff; }
 .best.final .muted { color: rgba(255, 255, 255, .85); }
 .best-label { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--brand); }
 .best.final .best-label { color: rgba(255, 255, 255, .78); }
@@ -192,8 +212,8 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .weekdays div { text-align: center; font-size: .72rem; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; padding-bottom: 2px; }
 
 .day {
-  position: relative; aspect-ratio: 1 / 1; min-height: 44px; border-radius: 10px;
-  border: 1px solid var(--line); background: var(--surface);
+  position: relative; aspect-ratio: 1 / 1; min-height: 44px; border-radius: 12px;
+  border: 1px solid transparent; background: var(--surface);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: 0; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
   transition: transform .08s, box-shadow .12s;
@@ -283,7 +303,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 /* ---------- toast ---------- */
 #toast {
   position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px);
-  background: var(--text); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: .92rem; font-weight: 500;
+  background: var(--text); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: .92rem; font-weight: 500;
   opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50; max-width: calc(100vw - 32px);
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -297,11 +317,11 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .announce { background: var(--brand-soft); border-color: var(--brand-line); }
 .announce-text {
   white-space: pre-wrap; font: inherit; font-size: .95rem; margin: 0; padding: 12px 14px;
-  background: var(--surface); border: 1px solid var(--brand-line); border-radius: 10px; overflow-wrap: anywhere;
+  background: var(--surface); border: 1px solid var(--brand-line); border-radius: 12px; overflow-wrap: anywhere;
 }
 
 /* ---------- hours ---------- */
-.seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--hover); border-radius: 10px; padding: 3px; margin-top: 12px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--hover); border-radius: 12px; padding: 3px; margin-top: 12px; }
 .seg button { border: none; background: transparent; padding: 9px 8px; border-radius: 8px; font-weight: 600; font-size: .9rem; color: var(--muted); cursor: pointer; }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(30, 51, 48, .12); }
 .hours { margin-top: 12px; }
@@ -340,7 +360,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .ticks { display: flex; justify-content: space-between; font-size: .7rem; color: var(--faint); padding: 0 4px; }
 .hours-label { font-weight: 700; font-size: 1.05rem; margin-top: 8px; }
 
-.overlap { background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: .88rem; color: var(--gold-ink); }
+.overlap { background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: .88rem; color: var(--gold-ink); }
 .who-free { flex: 1; min-width: 0; }
 .who-line { display: flex; justify-content: space-between; gap: 8px; }
 .tl { position: relative; height: 5px; border-radius: 3px; background: var(--line); margin-top: 5px; }
@@ -391,7 +411,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .picker-head h3 { margin: 0; font-size: 1.05rem; }
 .picker-nav {
   width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface);
-  color: var(--brand-ink); font-size: 1.4rem; line-height: 1; cursor: pointer;
+  color: var(--brand-ink); font: 1.7rem/1 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; cursor: pointer;
 }
 .picker-nav:disabled { opacity: .3; cursor: default; }
 .picker-count { font-size: .75rem; font-weight: 600; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: 2px 8px; margin-left: 4px; }
